@@ -426,16 +426,16 @@ class WorkflowNodes:
         except Exception as exc:
             logger.exception("semantic reviewer node failed")
             semantic_review = ReviewResult(
-                passed=True,
+                passed=False,
                 issues=[
                     ReviewIssue(
-                        severity=IssueSeverity.WARNING,
+                        severity=IssueSeverity.ERROR,
                         category=IssueCategory.OTHER,
-                        description=f"语义审核过程异常（{type(exc).__name__}），仅依据确定性校验结果。",
-                        suggested_fix="可重新运行规划或检查模型配置。",
+                        description=f"语义审核过程异常（{type(exc).__name__}），无法完成语义审核。",
+                        suggested_fix="检查模型配置或服务可用性后重试；语义审核完成前不能将计划标记为审核通过。",
                     )
                 ],
-                summary="Semantic review raised an exception; deterministic review still applies.",
+                summary="Semantic review raised an exception; the plan cannot be marked as fully reviewed.",
                 reviewer="semantic",
             )
         combined = combine_reviews([deterministic, semantic_review])
