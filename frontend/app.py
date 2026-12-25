@@ -210,7 +210,8 @@ def render_plan(plan: dict, request: dict | None) -> None:
     col4.metric("审核状态", _label(_STATUS_LABELS, plan.get("review_status")))
     st.caption(
         f"预算口径：{_label(_BASIS_LABELS, plan.get('budget_basis'))}；"
-        f"计划版本：v{plan.get('plan_version')}。所有标为 Mock/模型估算的数据都不是实时或已核验信息。"
+        f"计划版本：v{plan.get('plan_version')}。请查看每条记录的“数据来源/数据性质”；"
+        "Mock、模型估算与开放数据都不等于已核验的官方信息。"
     )
     for day in plan.get("daily_itineraries", []):
         with st.expander(f"{day['date']} · {day['city']}（{len(day.get('items', []))} 项）", expanded=True):
@@ -416,7 +417,7 @@ def render_edit_form(base_url: str, trip: dict) -> None:
 def render_trip(base_url: str) -> None:
     trip = st.session_state.get("trip")
     if not trip:
-        st.info("填写上方表单提交一个旅行需求。默认 Mock 模式无需 API Key。")
+        st.info("填写上方表单提交一个旅行需求。数据来源与数据性质会显示在生成的计划中。")
         return
     trip_id = trip["trip_id"]
     col1, col2, col3 = st.columns([3, 1, 1])
@@ -453,7 +454,8 @@ def main() -> None:
     st.title("🧭 TripMate — Multi-Agent 旅行规划")
     st.caption(
         "LangGraph 多 Agent 协作 + 确定性预算/时间校验 + 有界重规划 + Human-in-the-loop。"
-        "默认 Mock 模式：所有景点/餐厅/天气/价格均为合成演示数据（data_origin=mock），不是实时或已核验信息。"
+        "数据来源以计划中每条记录的 source_name / data_origin 标注为准（可能为 Mock 演示或真实开放数据）；"
+        "Mock、模型估算与开放数据都不等于已核验的官方信息。"
     )
     with st.sidebar:
         st.header("连接设置")
@@ -461,13 +463,15 @@ def main() -> None:
         api_base = st.text_input(
             "API 地址",
             value=st.session_state.get("api_base", default_base),
-            help="先启动 API：uv run uvicorn app.main:app",
+            help="TripMate 后端 API 地址；由当前运行的实例提供。",
         )
         st.session_state["api_base"] = api_base
         st.divider()
         st.markdown(
-            "**本地启动**\n\n"
-            "```bash\nuv run uvicorn app.main:app\nuv run streamlit run frontend/app.py\n```"
+            "**使用提示**\n\n"
+            "- 在左侧确认或修改 API 地址。\n"
+            "- 提交表单后等待生成完成；真实 LLM/真实数据模式可能需要几分钟。\n"
+            "- 数据是 Mock、开放数据还是模型估算，以计划中的来源标注为准。"
         )
         st.caption("预算、时间冲突与可重试次数均由确定性代码处理；LLM 只负责语义与规划。")
     render_request_form(api_base)
