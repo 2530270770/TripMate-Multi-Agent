@@ -125,7 +125,7 @@ TOOL_RETRY_BACKOFF_SECONDS=1.0
 MAX_TASK_DURATION_SECONDS=360
 ```
 
-旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源与限制见 [docs/LIVE.md](docs/LIVE.md)。
+旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源、TTL 缓存策略与限制见 [docs/LIVE.md](docs/LIVE.md)。
 
 ## 4. 数据来源、Mock、真实模式与不确定性
 
