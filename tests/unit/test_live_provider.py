@@ -568,3 +568,56 @@ async def test_live_provider_rejects_malformed_open_meteo_payload():
                 notes="test",
                 location="Osaka",
             )
+
+
+
+async def test_live_provider_cache_ttl_expires_overpass_results_but_keeps_geocode():
+    import asyncio
+
+    fake = FakeOpenData()
+    settings = live_settings(live_overpass_cache_ttl_seconds=0.01)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(fake))
+    provider = LiveOpenDataProvider(settings, http_client=client)
+    async with client:
+        first = await provider.search_attractions("Osaka", ["历史"], limit=2)
+        assert first
+        overpass_calls = len([call for call in fake.calls if "overpass" in call])
+        assert overpass_calls >= 1
+
+        # A cache hit avoids both Overpass requests and another geocode lookup.
+        await provider.search_attractions("Osaka", ["自然"], limit=2)
+        assert len([call for call in fake.calls if "overpass" in call]) == overpass_calls
+        assert provider.cache_stats["overpass"]["hits"] >= 1
+
+        await asyncio.sleep(0.02)
+        refreshed = await provider.search_attractions("Osaka", ["历史"], limit=2)
+        assert refreshed
+        assert len([call for call in fake.calls if "overpass" in call]) > overpass_calls
+        assert fake.nominatim_queries == ["Osaka"]
+        assert provider.cache_stats["overpass"]["expired"] >= 1
+        assert provider.cache_stats["geocode"]["hits"] >= 1
+
+
+async def test_live_provider_negative_geocode_cache_uses_short_ttl():
+    import asyncio
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        if "nominatim" in str(request.url):
+            calls += 1
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"elements": []})
+
+    settings = live_settings(live_negative_cache_ttl_seconds=0.01)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = LiveOpenDataProvider(settings, http_client=client)
+    async with client:
+        assert await provider.search_attractions("Unknown Place", [], limit=1) == []
+        assert await provider.search_attractions("Unknown Place", [], limit=1) == []
+        assert calls == 1
+        await asyncio.sleep(0.02)
+        assert await provider.search_attractions("Unknown Place", [], limit=1) == []
+        assert calls == 2
+        assert provider.cache_stats["geocode"]["expired"] >= 1
