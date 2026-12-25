@@ -34,3 +34,4 @@ class PendingInput(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     plan_version: int | None = None
     summary: str | None = None
+    review_status: str | None = None

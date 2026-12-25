@@ -22,7 +22,8 @@ from app.core.config import Settings, get_settings
 from app.models.itinerary import TravelPlan
 from app.models.travel import BudgetBasis, TravelPace, TravelRequest
 from app.orchestration.graph import build_travel_graph
-from app.orchestration.state import make_initial_state
+from app.orchestration.runner import WorkflowRunResult, WorkflowRunner
+from app.storage.checkpoint import create_checkpointer
 
 
 def demo_request() -> TravelRequest:
@@ -134,50 +135,120 @@ def _state_json(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _print_state(state: dict[str, Any], *, as_json: bool) -> int:
+def _print_run_result(result: WorkflowRunResult, *, as_json: bool) -> int:
     if as_json:
-        print(json.dumps(_state_json(state), ensure_ascii=False, indent=2, default=str))
+        print(
+            json.dumps(
+                {
+                    "session_id": result.session_id,
+                    "status": result.status,
+                    "pending": result.pending.model_dump(mode="json") if result.pending else None,
+                    "state": _state_json(result.state),
+                },
+                ensure_ascii=False,
+                indent=2,
+                default=str,
+            )
+        )
+        return 0 if result.status != "failed" else 1
+    pending = result.pending
+    if pending is not None:
+        print(f"需要用户输入：{pending.question}")
+        if pending.missing_fields:
+            print("缺少字段：" + ", ".join(pending.missing_fields))
+        if pending.summary:
+            print(f"计划摘要：{pending.summary}")
+        if pending.type == "confirmation":
+            print("使用 --interactive 确认/修改，或通过恢复接口提交 {\"approved\": true/false}")
         return 0
-    status = state.get("status")
-    if status == "awaiting_clarification":
-        final = state.get("final_response") or {}
-        print(f"需要补充信息：{final.get('question') or state.get('clarification_question')}")
-        if final.get("missing_fields"):
-            print("缺少字段：" + ", ".join(final["missing_fields"]))
-        return 0
-    if status == "failed":
-        print(f"规划失败：{state.get('error') or (state.get('final_response') or {}).get('error')}")
+    if result.state.get("status") == "failed":
+        print(f"规划失败：{result.state.get('error') or (result.state.get('final_response') or {}).get('error')}")
         return 1
-    if state.get("plan"):
-        plan = TravelPlan.model_validate(state["plan"])
+    if result.state.get("plan"):
+        plan = TravelPlan.model_validate(result.state["plan"])
         print(format_plan(plan))
         print()
-        print(format_trace(state.get("agent_records", []), state.get("tool_records", [])))
+        print(format_trace(result.state.get("agent_records", []), result.state.get("tool_records", [])))
         return 0
     print("未生成行程计划。")
     return 1
 
 
-async def _run_graph_plan(query: str, *, interactive: bool, as_json: bool, settings: Settings) -> int:
-    core = build_core(settings)
-    suite = build_agent_suite(core)
-    deps = build_workflow_dependencies(core, suite)
-    graph = build_travel_graph(deps)
-    text = query
-    state: dict[str, Any] = {}
-    while True:
-        initial = make_initial_state(session_id=uuid4().hex, user_request=text)
-        state = await graph.ainvoke(initial, {"recursion_limit": 100})
-        if state.get("status") == "awaiting_clarification" and interactive:
-            final = state.get("final_response") or {}
-            print(final.get("question") or state.get("clarification_question") or "请补充信息。")
+async def _drive_pending(
+    runner: WorkflowRunner,
+    result: WorkflowRunResult,
+    *,
+    session_id: str,
+    interactive: bool,
+) -> WorkflowRunResult:
+    """Interactively answer clarification/confirmation interrupts via resume."""
+    while interactive and result.pending is not None:
+        pending = result.pending
+        if pending.type == "clarification":
+            print(pending.question)
             answer = input("> ").strip()
             if not answer:
                 break
-            text = f"{text}\n补充信息：{answer}"
-            continue
-        break
-    return _print_state(state, as_json=as_json)
+            result = await runner.resume(session_id=session_id, answer=answer)
+        elif pending.type == "confirmation":
+            print(pending.question)
+            if pending.summary:
+                print(pending.summary)
+            decision = input("确认接受该计划？[y/N]: ").strip().lower()
+            if decision in {"y", "yes", "ok", "确认", "同意", "好的", "好"}:
+                result = await runner.resume(session_id=session_id, answer={"approved": True})
+            else:
+                feedback = input("请说明希望如何修改（可留空）: ").strip()
+                result = await runner.resume(
+                    session_id=session_id,
+                    answer={"approved": False, "feedback": feedback or None},
+                )
+        else:
+            break
+    return result
+
+
+async def _run_graph(
+    settings: Settings,
+    *,
+    interactive: bool,
+    as_json: bool,
+    confirm: bool,
+    user_request: str | None = None,
+    structured_request: TravelRequest | None = None,
+) -> int:
+    core = build_core(settings)
+    suite = build_agent_suite(core)
+    deps = build_workflow_dependencies(core, suite)
+    handle = await create_checkpointer(settings)
+    try:
+        graph = build_travel_graph(deps, checkpointer=handle.saver)
+        runner = WorkflowRunner(
+            graph,
+            default_require_confirmation=settings.require_confirmation or confirm,
+        )
+        session_id = uuid4().hex
+        result = await runner.start(
+            session_id=session_id,
+            user_request=user_request,
+            structured_request=structured_request,
+        )
+        result = await _drive_pending(runner, result, session_id=session_id, interactive=interactive)
+        return _print_run_result(result, as_json=as_json)
+    finally:
+        await handle.aclose()
+
+
+async def _run_graph_plan(
+    query: str, *, interactive: bool, as_json: bool, settings: Settings, confirm: bool
+) -> int:
+    return await _run_graph(
+        settings,
+        interactive=interactive,
+        as_json=as_json,
+        confirm=confirm,
+        user_request=query,
+    )
 
 
 async def _run_single_plan(query: str, *, interactive: bool, as_json: bool, settings: Settings) -> int:
@@ -209,14 +280,14 @@ async def _run_single_plan(query: str, *, interactive: bool, as_json: bool, sett
     return 0 if result.ok else 1
 
 
-async def _run_demo(*, as_json: bool, settings: Settings) -> int:
-    core = build_core(settings)
-    suite = build_agent_suite(core)
-    deps = build_workflow_dependencies(core, suite)
-    graph = build_travel_graph(deps)
-    initial = make_initial_state(session_id=uuid4().hex, structured_request=demo_request())
-    state = await graph.ainvoke(initial, {"recursion_limit": 100})
-    return _print_state(state, as_json=as_json)
+async def _run_demo(*, as_json: bool, settings: Settings, interactive: bool, confirm: bool) -> int:
+    return await _run_graph(
+        settings,
+        interactive=interactive,
+        as_json=as_json,
+        confirm=confirm,
+        structured_request=demo_request(),
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -226,6 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("query", help="Natural-language travel request")
     plan_parser.add_argument("--interactive", action="store_true", help="Ask follow-up questions on stdin")
     plan_parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
+    plan_parser.add_argument("--confirm", action="store_true", help="Require confirmation before finalizing")
     plan_parser.add_argument(
         "--single",
         action="store_true",
@@ -233,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     demo_parser = sub.add_parser("demo", help="Run the built-in structured demo request (LangGraph workflow)")
     demo_parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
+    demo_parser.add_argument("--interactive", action="store_true", help="Answer confirmation prompts on stdin")
+    demo_parser.add_argument("--confirm", action="store_true", help="Require confirmation before finalizing")
     return parser
 
 
@@ -242,9 +316,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "plan":
         if args.single:
             return asyncio.run(_run_single_plan(args.query, interactive=args.interactive, as_json=args.json, settings=settings))
-        return asyncio.run(_run_graph_plan(args.query, interactive=args.interactive, as_json=args.json, settings=settings))
+        return asyncio.run(
+            _run_graph_plan(
+                args.query,
+                interactive=args.interactive,
+                as_json=args.json,
+                settings=settings,
+                confirm=args.confirm,
+            )
+        )
     if args.command == "demo":
-        return asyncio.run(_run_demo(as_json=args.json, settings=settings))
+        return asyncio.run(
+            _run_demo(
+                as_json=args.json,
+                settings=settings,
+                interactive=args.interactive,
+                confirm=args.confirm,
+            )
+        )
     return 2
 
 

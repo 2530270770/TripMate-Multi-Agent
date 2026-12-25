@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import json
 
-from app.orchestration.routing import route_after_parse, route_after_plan, route_after_review
+from app.orchestration.routing import (
+    route_after_clarify,
+    route_after_confirm,
+    route_after_parse,
+    route_after_plan,
+    route_after_review,
+)
 from app.orchestration.state import make_initial_state
 
 
@@ -37,3 +43,34 @@ def test_route_after_review_bounded():
     assert route_after_review(exhausted, 2) == "finalize_with_warnings"
     assert route_after_review(failed, 0) == "finalize_with_warnings"
     assert route_after_review({"replan_count": 0}, 2) == "finalize_with_warnings"
+
+
+def test_route_after_review_with_confirmation():
+    passed = {"combined_review": {"passed": True}}
+    assert route_after_review(passed, 2, require_confirmation=True) == "confirm_plan"
+    assert (
+        route_after_review({**passed, "confirm_decision": "approved"}, 2, require_confirmation=True)
+        == "finalize"
+    )
+    assert route_after_review(passed, 2, require_confirmation=False) == "finalize"
+    # failed plans go to revision regardless of confirmation
+    failed = {"combined_review": {"passed": False}, "replan_count": 0}
+    assert route_after_review(failed, 2, require_confirmation=True) == "revision_feedback"
+
+
+def test_route_after_confirm():
+    assert route_after_confirm({"confirm_decision": "approved"}, 2) == "finalize"
+    rejected = {
+        "confirm_decision": "rejected",
+        "combined_review": {"passed": False},
+        "replan_count": 0,
+    }
+    assert route_after_confirm(rejected, 2) == "revision_feedback"
+    assert route_after_confirm({**rejected, "replan_count": 2}, 2) == "finalize_with_warnings"
+
+
+def test_route_after_clarify():
+    assert route_after_clarify({"travel_request": {"x": 1}}) == "research_start"
+    assert route_after_clarify({"error": "bad answer"}) == "finalize_with_warnings"
+    assert route_after_clarify({"status": "awaiting_clarification"}) == "end"
+    assert route_after_clarify({"status": "running"}) == "clarify"

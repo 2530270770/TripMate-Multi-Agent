@@ -1,0 +1,72 @@
+# 可靠性与 Human-in-the-loop
+
+## Checkpointer 与线程恢复
+
+- 使用 LangGraph 官方 Checkpointer，而非自研图状态存储：
+  - `CHECKPOINT_BACKEND=memory`：`MemorySaver`，进程内有效（默认）。
+  - `CHECKPOINT_BACKEND=sqlite`：`AsyncSqliteSaver`，存于 `CHECKPOINT_PATH`（默认 `data/checkpoints.sqlite`），进程重启后仍可恢复中断的工作流。
+- `WorkflowRunner`（`app/orchestration/runner.py`）使用 `thread_id = session_id`：
+  - `start(session_id=..., user_request=...|structured_request=...)`：创建初始状态并运行。
+  - `resume(session_id=..., answer=...)`：确认当前线程确有中断后，以 `Command(resume=answer)` 恢复。
+  - `get_pending(session_id)`：读取待处理中断（`PendingInput`）。
+- 应用计划存储与工作流 Checkpoint 是不同职责（计划仓储在 M5 实现）；二者不互相替代。
+
+## 缺失信息中断（clarification）
+
+1. `parse_requirements` 节点用 LLM/Mock 解析需求，并由确定性 `check_draft()` 判断缺失字段（日期、人数、预算金额、预算口径等）。
+2. 若缺失且存在 Checkpointer，图进入 `clarify` 节点并调用 `interrupt({"type": "clarification", "question": ..., "missing_fields": [...]})`，运行暂停。
+3. 用户调用 `resume(answer=...)`：
+   - `answer` 为字符串：与原 `user_request` 拼接后重新解析，并与已有草稿合并非空字段；
+   - `answer` 为字典：按 `TravelRequestDraft` 字段校验后合并（未知字段或类型错误会导致“补充信息无法解析”并再次询问）；
+   - 原 `user_request` 与已确认字段始终保留；仍缺失则图再次暂停询问，不猜测。
+4. 需求完整后继续并行调研 → 规划 → 审核。
+
+CLI 示例：
+
+```bash
+uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算8000元，喜欢美食"
+```
+
+## 计划确认（confirmation）
+
+- 启用方式：`REQUIRE_CONFIRMATION=true`、CLI `--confirm` 或（M5）API 请求体 `require_confirmation=true`。
+- 审核通过后进入 `confirm_plan` 节点并暂停，payload 含 `plan_version`、计划摘要、预计审核状态。
+- 恢复值：
+  - 批准：`true`、`{"approved": true}`、`"确认"`、`"approve"` 等；
+  - 拒绝：`{"approved": false, "feedback": "希望...", ...}` 或任意非批准文本（文本作为反馈）。
+- 拒绝会生成 `ReviewIssue` 并回到 `revision_feedback` → `plan`；修订后的计划重新经过确定性校验与语义审核，并再次请求确认。达到 `MAX_REPLANNING_ATTEMPTS` 后以 `unresolved_issues` 收尾，问题列表包含未确认原因，不会伪装通过。
+
+CLI 示例：
+
+```bash
+uv run python -m app.cli demo --confirm --interactive
+```
+
+## 用户编辑与约束保留
+
+`apply_user_edit(base, updates=..., replacement=..., feedback=...)`（`app/services/requirements.py`）：
+
+- `updates`：只修改指定字段，然后对整个 `TravelRequest` 重新校验（例如结束日期早于开始日期、人数为 0 会被拒绝）；未出现在 `updates` 中的原始硬约束（目的地、日期、人数、币种、预算口径、兴趣、交通/住宿偏好、特殊要求）保持不变。
+- `replacement`：用户显式提供的完整新请求；不能与 `updates` 同时使用。
+- `feedback`：追加到 `requirements`（去重），作为规划与重规划的指令；旧要求不丢失。
+- 没有任何变化会抛出 `ValueError`。
+- 新计划版本通过 `WorkflowRunner.start(..., plan_version_start=上一版版本)` 继续递增，请求快照保存为新请求。
+
+## 失败与重试分类
+
+- 工具：只重试超时与 `TransientProviderError`（如 `ProviderTimeoutError`、`ProviderUnavailableError`）；参数/权限/未知/不可用工具不执行、不重试。
+- 模型：只对异常类名属暂时性类别（timeout/rate limit/connection/overloaded 等）的调用有限重试；认证、参数、校验类错误不重试。最终错误只保留安全摘要（异常类型 + 脱敏消息），不泄露原始 provider 细节。
+- 工作流：解析失败、规划失败、超过重规划上限分别有明确状态（`failed`、`plan_error`、`unresolved_issues`）与问题列表；错误状态可序列化、可查询。
+
+## 已覆盖的可靠性测试
+
+`tests/integration/test_reliability.py`：
+
+- 澄清中断 → 无效用户编辑被拒绝并再次询问 → 有效编辑恢复完成；
+- 文本补充信息恢复；
+- 确认批准；
+- 确认拒绝 → 有界修订 → 再次确认 → 批准；
+- 连续拒绝达到重规划上限后带未解决问题收尾；
+- 用户局部编辑后原始约束保留、计划版本递增；
+- SQLite Checkpointer 关闭并重开连接后，仍可读取待处理中断并恢复完成；
+- 规划失败明确返回 `failed` 与错误摘要。

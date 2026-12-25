@@ -132,3 +132,34 @@ def apply_request_updates(base: TravelRequest, updates: dict[str, Any]) -> Trave
     # Pydantic validates the merged result (cross-field rules included).
     return TravelRequest.model_validate(data)
 
+
+def apply_user_edit(
+    base: TravelRequest,
+    *,
+    updates: dict[str, Any] | None = None,
+    replacement: TravelRequest | None = None,
+    feedback: str | None = None,
+) -> TravelRequest:
+    """Merge a validated user edit into the stored request without dropping untouched constraints.
+
+    - `updates`: partial field overrides merged onto `base` and re-validated.
+    - `replacement`: an explicitly full request supplied by the user.
+    - `feedback`: appended to `requirements` (deduplicated) for planner/replanning guidance.
+    """
+    if replacement is not None and updates:
+        raise ValueError("provide either replacement or updates, not both")
+    if replacement is not None:
+        updated = replacement
+    elif updates:
+        updated = apply_request_updates(base, updates)
+    else:
+        updated = base
+    text = (feedback or "").strip()
+    if text:
+        requirements = list(updated.requirements)
+        if text not in requirements:
+            requirements.append(text)
+        updated = TravelRequest.model_validate({**updated.model_dump(), "requirements": requirements})
+    if updated == base and not text:
+        raise ValueError("no changes were requested")
+    return updated

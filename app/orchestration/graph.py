@@ -9,7 +9,13 @@ from langgraph.graph import END, START, StateGraph
 
 from app.orchestration.dependencies import WorkflowDependencies
 from app.orchestration.nodes import WorkflowNodes
-from app.orchestration.routing import route_after_parse, route_after_plan, route_after_review
+from app.orchestration.routing import (
+    route_after_clarify,
+    route_after_confirm,
+    route_after_parse,
+    route_after_plan,
+    route_after_review,
+)
 from app.orchestration.state import TravelState
 
 # Re-export for callers that only import the graph module.
@@ -20,6 +26,7 @@ def build_travel_graph(
     deps: WorkflowDependencies,
     *,
     checkpointer: BaseCheckpointSaver | None = None,
+    enable_interrupts: bool | None = None,
 ) -> Any:
     """Compile the workflow:
 
@@ -29,7 +36,21 @@ def build_travel_graph(
     semantic_review -> finalize | revision_feedback -> plan (bounded) | finalize_with_warnings
     finalize / finalize_with_warnings / clarify -> END
     """
+    # Interrupts require a checkpointer. By default, presence of a checkpointer enables
+    # clarification/confirmation interrupts; tests may override explicitly.
+    deps.hitl_enabled = (checkpointer is not None) if enable_interrupts is None else enable_interrupts
     nodes = WorkflowNodes(deps)
+
+    def _review_route(state: TravelState) -> str:
+        wants_confirmation = bool(
+            state.get("require_confirmation") or deps.require_confirmation
+        ) and deps.hitl_enabled
+        return route_after_review(
+            state,
+            deps.settings.max_replanning_attempts,
+            require_confirmation=wants_confirmation,
+        )
+
     builder = StateGraph(TravelState)
 
     builder.add_node("parse_requirements", nodes.parse_requirements)
@@ -43,6 +64,7 @@ def build_travel_graph(
     builder.add_node("deterministic_validate", nodes.deterministic_validate)
     builder.add_node("semantic_review", nodes.semantic_review)
     builder.add_node("revision_feedback", nodes.revision_feedback)
+    builder.add_node("confirm_plan", nodes.confirm_plan)
     builder.add_node("finalize", nodes.finalize)
     builder.add_node("finalize_with_warnings", nodes.finalize_with_warnings)
 
@@ -74,7 +96,17 @@ def build_travel_graph(
     builder.add_edge("deterministic_validate", "semantic_review")
     builder.add_conditional_edges(
         "semantic_review",
-        lambda state: route_after_review(state, deps.settings.max_replanning_attempts),
+        _review_route,
+        {
+            "finalize": "finalize",
+            "confirm_plan": "confirm_plan",
+            "revision_feedback": "revision_feedback",
+            "finalize_with_warnings": "finalize_with_warnings",
+        },
+    )
+    builder.add_conditional_edges(
+        "confirm_plan",
+        lambda state: route_after_confirm(state, deps.settings.max_replanning_attempts),
         {
             "finalize": "finalize",
             "revision_feedback": "revision_feedback",
@@ -82,7 +114,16 @@ def build_travel_graph(
         },
     )
     builder.add_edge("revision_feedback", "plan")
-    builder.add_edge("clarify", END)
+    builder.add_conditional_edges(
+        "clarify",
+        route_after_clarify,
+        {
+            "research_start": "research_start",
+            "finalize_with_warnings": "finalize_with_warnings",
+            "clarify": "clarify",
+            "end": END,
+        },
+    )
     builder.add_edge("finalize", END)
     builder.add_edge("finalize_with_warnings", END)
 

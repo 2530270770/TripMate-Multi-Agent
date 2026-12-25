@@ -91,3 +91,33 @@ uv run pytest
 
 - Token 预算依赖 provider 的 `usage_metadata`；Mock LLM 不提供 usage，因此 Mock 模式下 Token 限制不会触发（不伪造 Token）。
 - 重试仅覆盖超时与 `TransientProviderError`；模型调用的暂时性错误按异常类名白名单有限重试。
+
+## M4 — Reliability and HITL（已完成）
+
+实现内容：
+
+- `app/storage/checkpoint.py`：`create_checkpointer()` 支持 LangGraph `MemorySaver` 与 `AsyncSqliteSaver`（`CHECKPOINT_BACKEND=sqlite`，`CHECKPOINT_PATH`），关闭时释放连接；不实现自研图 checkpoint 引擎。
+- `app/orchestration/runner.py`：`WorkflowRunner` 以 `thread_id == session_id` 稳定标识工作流；`start()` 创建初始状态并运行；`resume(answer)` 先经 `aget_state` 确认存在待处理中断，再以 `Command(resume=...)` 恢复；从 `__interrupt__` 中提取 `PendingInput`（`clarification` / `confirmation`）；返回不含内部中断对象的可序列化状态。
+- 缺失信息中断：`clarify` 节点在启用 Checkpointer 时调用 `interrupt(pending)`；恢复后通过 `Supervisor.apply_clarification` 校验用户补充内容并与草稿合并（结构化字段更新或自然语言补充），仍缺失/格式错误则再次暂停询问，解析失败则明确报告失败；原始 `user_request` 不被覆盖。
+- 用户确认（HITL）：`confirm_plan` 节点在审核通过且 `require_confirmation`（请求或 `REQUIRE_CONFIRMATION`）为真时暂停；支持 `{"approved": true}` / `"确认"` 等批准，`{"approved": false, "feedback": "..."}` 或文本反馈拒绝。拒绝会生成结构化问题并进入有界重规划，修订后再次审核与确认；达到重规划上限后以 `unresolved_issues` 收尾并保留问题。
+- 用户编辑：`apply_user_edit()` 支持局部字段更新（合并到原始请求并重新校验）、完整请求替换与反馈追加；未修改的日期、目的地、人数、预算口径、兴趣、偏好与特殊要求保持不变；无效编辑被 Pydantic 拒绝。
+- 失败恢复与重试分类：失败规划/解析以明确状态与安全错误摘要结束（`failed` / `plan_error` / `final_response.error`）；工具与模型仅对暂时性错误有限重试；恢复调用在不处于暂停状态时抛出 `WorkflowStateError`。
+- CLI：默认使用 Checkpointer + `WorkflowRunner`；`--interactive` 通过真实 resume 回答澄清与确认，`--confirm` 要求确认后收尾；`--single` 仍可运行 M1 单 Agent 流程。
+- 测试：路由（确认/恢复后路由）、用户编辑约束保留、澄清中断-无效编辑-有效恢复、文本补充恢复、确认批准、确认拒绝后修订并再次确认、连续拒绝触发重规划上限、用户编辑后计划版本递增、SQLite Checkpointer 跨“重启”（关闭并重新打开）恢复、规划失败明确报告。
+
+验证命令与结果（2026-12-25）：
+
+```bash
+uv run pytest
+"y" | uv run python -m app.cli demo --confirm --interactive
+"2026-05-01 到 2026-05-05" | uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算8000元，喜欢美食"
+```
+
+- `pytest`：105 passed in 1.59s（全部离线）。
+- 交互确认 CLI：退出码 0，确认后生成最终行程。
+- 交互澄清 CLI：退出码 0，补充日期后续跑并生成行程。
+
+当前已知限制（截至 M4）：
+
+- 尚未提供 HTTP API、SQLite 计划仓储、SSE 与 UI（M5 实现）；CLI 计划不落库。
+- 确认/澄清中断依赖 Checkpointer；未配置 Checkpointer 时澄清会结束本次运行并返回问题，确认会被跳过（API/CLI 始终配置 Checkpointer）。

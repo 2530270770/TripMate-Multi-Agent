@@ -6,6 +6,7 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from app.agents.research import ResearchBranchResult, merge_research_branches
@@ -17,16 +18,52 @@ from app.models.review import (
     ReviewResult,
     combine_reviews,
 )
-from app.models.travel import ResearchBundle, TravelRequest
+from app.models.travel import ResearchBundle, TravelRequest, TravelRequestDraft
 from app.orchestration.dependencies import WorkflowDependencies
 from app.orchestration.state import TravelState
 from app.services.planning import finalize_plan, summarize_plan
 
 logger = logging.getLogger("tripmate.workflow")
 
+_APPROVE_WORDS = {
+    "approve",
+    "approved",
+    "yes",
+    "y",
+    "ok",
+    "okay",
+    "confirm",
+    "confirmed",
+    "同意",
+    "确认",
+    "通过",
+    "好",
+    "好的",
+}
+
 
 def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(item for item in items if item))
+
+
+def _parse_confirmation_answer(answer: Any) -> tuple[bool, str | None]:
+    if isinstance(answer, bool):
+        return answer, None
+    if isinstance(answer, dict):
+        approved_value = answer.get("approved", answer.get("decision", answer.get("confirm")))
+        if isinstance(approved_value, str):
+            approved = approved_value.strip().lower() in _APPROVE_WORDS
+        else:
+            approved = bool(approved_value)
+        feedback = answer.get("feedback") or answer.get("comment") or answer.get("message")
+        feedback_text = str(feedback).strip() if feedback is not None else ""
+        return approved, feedback_text or None
+    if isinstance(answer, str):
+        text = answer.strip()
+        if text.lower() in _APPROVE_WORDS:
+            return True, None
+        return False, text or None
+    return False, None
 
 
 class WorkflowNodes:
@@ -129,24 +166,94 @@ class WorkflowNodes:
             "question": question,
             "missing_fields": missing_fields,
         }
+        if not self.deps.hitl_enabled:
+            # No checkpointer: cannot suspend/resume, so expose the question and finish.
+            self._emit(
+                state,
+                "clarification_required",
+                question,
+                {"missing_fields": missing_fields, "pending_input": pending},
+                "supervisor",
+            )
+            return {
+                "status": "awaiting_clarification",
+                "final_response": {
+                    "status": "awaiting_clarification",
+                    "question": question,
+                    "missing_fields": missing_fields,
+                    "pending_input": pending,
+                },
+            }
+
+        # M4: suspend the graph with LangGraph's interrupt; resume re-enters this node
+        # and returns the user's answer.
         self._emit(
             state,
-            "clarification_required",
+            "clarification_waiting",
             question,
             {"missing_fields": missing_fields, "pending_input": pending},
             "supervisor",
         )
-        # M2 behaviour: terminate the run and expose the question. M4 replaces this
-        # with a LangGraph interrupt/resume flow using the same pending payload.
-        return {
-            "status": "awaiting_clarification",
-            "final_response": {
-                "status": "awaiting_clarification",
-                "question": question,
-                "missing_fields": missing_fields,
-                "pending_input": pending,
-            },
+        answer = interrupt(pending)
+        session_id = state.get("session_id") or "trip"
+        draft = TravelRequestDraft.model_validate(state.get("draft") or {})
+        try:
+            parsed = await self.deps.supervisor.apply_clarification(
+                draft=draft,
+                answer=answer,
+                original_text=state.get("user_request"),
+                run_id=f"{session_id}:supervisor:clarify:{uuid4().hex[:6]}",
+            )
+        except Exception as exc:
+            logger.exception("clarification handling failed")
+            message = f"补充信息处理过程异常（{type(exc).__name__}）。"
+            return {
+                "status": "running",
+                "error": message,
+                "clarification_question": None,
+                "missing_fields": [],
+            }
+        patch: dict[str, Any] = {
+            "status": "running",
+            "error": None,
+            "agent_records": [record.model_dump(mode="json") for record in parsed.records],
+            "draft": parsed.draft.model_dump(mode="json") if parsed.draft is not None else state.get("draft"),
+            "missing_fields": list(parsed.check.missing_fields),
+            "clarification_question": parsed.check.question,
+            "requirement_warnings": list(parsed.check.warnings),
+            "travel_request": None,
         }
+        if not parsed.ok:
+            patch["error"] = parsed.error or "补充信息解析失败。"
+            self._emit(
+                state,
+                "workflow_failed",
+                "Clarification could not be parsed",
+                {"error": patch["error"]},
+                "supervisor",
+            )
+            return patch
+        if parsed.check.request is not None:
+            patch["travel_request"] = parsed.check.request.model_dump(mode="json")
+            self._emit(
+                state,
+                "requirements_parsed",
+                "Travel requirements validated after clarification",
+                {
+                    "destinations": parsed.check.request.destinations,
+                    "duration_days": parsed.check.request.duration_days,
+                },
+                "supervisor",
+            )
+        else:
+            self._emit(
+                state,
+                "clarification_required",
+                parsed.check.question or question,
+                {"missing_fields": patch["missing_fields"]},
+                "supervisor",
+            )
+        return patch
 
     # ------------------------------------------------------------------ research
     async def research_start(self, state: TravelState) -> dict[str, Any]:
@@ -375,6 +482,70 @@ class WorkflowNodes:
             "replan_count": attempts,
             "plan_error": None,
             "status": "running",
+        }
+
+    # ------------------------------------------------------------------ human confirmation
+    async def confirm_plan(self, state: TravelState) -> dict[str, Any]:
+        plan = TravelPlan.model_validate(state["plan"])
+        combined = ReviewResult.model_validate(state.get("combined_review") or {})
+        projected_status = "passed_with_warnings" if combined.warnings else "passed"
+        pending = {
+            "type": "confirmation",
+            "question": "是否确认接受该行程计划？如需修改，请说明反馈。",
+            "plan_version": plan.plan_version,
+            "summary": summarize_plan(plan),
+            "review_status": projected_status,
+        }
+        if not self.deps.hitl_enabled:
+            # Confirmation requires a checkpointer; without HITL the plan proceeds.
+            return {"confirm_decision": "approved"}
+        self._emit(
+            state,
+            "confirmation_requested",
+            "Waiting for user confirmation",
+            {"plan_version": plan.plan_version, "pending_input": pending},
+            "supervisor",
+        )
+        answer = interrupt(pending)
+        approved, feedback = _parse_confirmation_answer(answer)
+        if approved:
+            self._emit(
+                state,
+                "confirmation_approved",
+                "User approved the plan",
+                {"plan_version": plan.plan_version},
+                "supervisor",
+            )
+            return {
+                "confirm_decision": "approved",
+                "user_feedback": [feedback] if feedback else [],
+            }
+        description = f"用户未确认当前计划：{feedback}" if feedback else "用户未确认当前计划。"
+        issue = ReviewIssue(
+            severity=IssueSeverity.ERROR,
+            category=IssueCategory.PREFERENCE,
+            description=description[:500],
+            suggested_fix="根据用户反馈修订行程；如无具体反馈，请确认用户期望的节奏或活动调整。",
+        )
+        review = ReviewResult(
+            passed=False,
+            issues=[*combined.issues, issue],
+            summary=combined.summary,
+            reviewer=combined.reviewer,
+            model=combined.model,
+            checked_at=combined.checked_at,
+        )
+        self._emit(
+            state,
+            "confirmation_rejected",
+            "User rejected the plan",
+            {"plan_version": plan.plan_version, "feedback": feedback},
+            "supervisor",
+        )
+        return {
+            "confirm_decision": "rejected",
+            "combined_review": review.model_dump(mode="json"),
+            "user_feedback": [feedback] if feedback else [],
         }
 
     # ------------------------------------------------------------------ finalize

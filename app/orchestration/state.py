@@ -57,6 +57,7 @@ class TravelState(TypedDict, total=False):
 
     # Human-in-the-loop controls (M4)
     require_confirmation: bool
+    confirm_decision: str | None
     user_feedback: list[str]
 
 
@@ -98,6 +99,7 @@ def make_initial_state(
         "error": None,
         "final_response": None,
         "require_confirmation": bool(require_confirmation) if require_confirmation is not None else False,
+        "confirm_decision": None,
         "user_feedback": [],
     }
 

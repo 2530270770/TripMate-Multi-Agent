@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # Persistence
     database_path: str = "data/tripmate.db"
     checkpoint_backend: Literal["memory", "sqlite"] = "memory"
+    checkpoint_path: str = "data/checkpoints.sqlite"
 
     # Human-in-the-loop
     require_confirmation: bool = False
