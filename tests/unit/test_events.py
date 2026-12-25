@@ -91,8 +91,8 @@ async def test_sse_replays_durable_events_after_subscriber_overflow():
         chunks.append(chunk.decode() if isinstance(chunk, bytes) else chunk)
     body = "".join(chunks)
 
-    assert "id: 1\\n" in body
-    assert "id: 2\\n" in body
+    assert "id: 1\n" in body
+    assert "id: 2\n" in body
     assert '"event_id":2' in body
     assert repository.calls == 2
     assert bus.subscriber_count("trip-1") == 0
