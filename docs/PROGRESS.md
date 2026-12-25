@@ -260,7 +260,7 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 - TTL 可通过 `LIVE_GEOCODE_CACHE_TTL_SECONDS`、`LIVE_PLACE_CACHE_TTL_SECONDS`、`LIVE_OVERPASS_CACHE_TTL_SECONDS`、`LIVE_NEGATIVE_CACHE_TTL_SECONDS` 调整；使用单调时钟计算过期时间，不依赖系统墙上时钟。
 - 增加 `LiveOpenDataProvider.cache_stats`，统计命中、未命中、过期与当前条目数；读取统计不会改变命中/未命中计数。
 - 保留同一次 notable + fallback 合并查询中地点对象的一致性，避免重复 OSM 条目因不同抓取时间戳产生不必要差异。
-- 计划输出调研质量摘要：候选地点数、目的地覆盖数、价格/开放时间/坐标缺失数、已查询路线中的可用数。仅报告可观测的完整性指标，不构造主观质量分数，不补造缺失事实。
+- 计划生成时附带调研质量摘要：候选地点数、目的地覆盖数、价格/开放时间/坐标缺失数、已查询路线中的可用数。仅报告可观测的完整性指标，不构造主观质量分数，不补造缺失事实。
 - 测试覆盖正向缓存命中、Overpass TTL 过期后刷新、地理编码缓存复用、负向缓存短 TTL、数据质量摘要与原有异常响应行为。
 
 验证（GitHub Actions，commit `15a811d6c7ef5e6b32268bf19ccf70daa55b257e`）：
