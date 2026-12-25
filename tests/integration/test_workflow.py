@@ -238,3 +238,55 @@ async def test_parallel_research_partial_failure_degrades(settings):
     assert validate_plan(plan).passed
     assert any("search_restaurants" in warning for warning in plan.warnings)
     assert all(item.place.category != "restaurant" for _, item in plan.all_items())
+
+
+class UnavailableReviewer:
+    def __init__(self):
+        self.review_calls = 0
+
+    def deterministic_review(self, plan, request=None):
+        from app.services.validation import validate_plan
+
+        return validate_plan(plan, request or plan.request)
+
+    async def review(self, **kwargs):
+        self.review_calls += 1
+        record = AgentExecutionRecord(
+            run_id=f"unavailable-review-{self.review_calls}",
+            agent_name="reviewer",
+            status=AgentRunStatus.FAILED,
+        )
+        review = ReviewResult(
+            passed=False,
+            issues=[
+                ReviewIssue(
+                    severity=IssueSeverity.ERROR,
+                    category=IssueCategory.OTHER,
+                    description="Semantic review unavailable; review completion is required.",
+                    suggested_fix="Restore the model service and rerun the review.",
+                )
+            ],
+            summary="Semantic review did not complete.",
+            reviewer="semantic",
+        )
+        return SemanticReviewResult(ok=False, review=review, record=record)
+
+
+async def test_unavailable_semantic_review_never_marks_plan_as_passed(core, suite):
+    deps = build_workflow_dependencies(core, suite)
+    unavailable = UnavailableReviewer()
+    deps.reviewer = unavailable
+
+    state = await invoke(deps, structured_state())
+
+    assert unavailable.review_calls == core.settings.max_replanning_attempts + 1
+    assert state["replan_count"] == core.settings.max_replanning_attempts
+    assert state["status"] == "completed"
+    assert state["combined_review"]["passed"] is False
+    assert any(
+        "Semantic review unavailable" in issue["description"]
+        for issue in state["combined_review"]["issues"]
+    )
+    plan = TravelPlan.model_validate(state["plan"])
+    assert plan.review_status.value == "unresolved_issues"
+    assert state["final_response"]["unresolved_errors"] >= 1
