@@ -145,7 +145,7 @@ uv run python -m scripts.live_smoke --destinations Singapore
 uv run python -m scripts.live_smoke --destinations Osaka,Kyoto --no-routes
 ```
 
-脚本会在 `eval/reports/live-smoke/` 写入带时间戳的 JSON 与 Markdown 报告，记录各城市四类数据的返回数量、路线可用情况、真实来源、缓存计数、价格/开放时间/坐标缺失率与重复地点率。退出码：`0` 表示四类核心数据在所有城市均有返回且无请求异常；`1` 表示完全没有取得任何核心数据；部分成功会以 `partial` 状态和警告写入报告但退出码为 `0`。空结果或单一数据源缺失不会被当成合成数据补齐。
+脚本会在 `eval/reports/live-smoke/` 写入带时间戳的 JSON 与 Markdown 报告，记录各城市四类数据的返回数量、路线可用情况、真实来源、缓存计数、价格/开放时间/坐标缺失率与重复地点率。退出码：`0` 表示四类核心数据在所有城市均有返回且无请求异常；`1` 表示完全没有取得任何核心数据；`2` 表示部分成功，需检查报告中的 warning/error。空结果或单一数据源缺失不会被当成合成数据补齐。
 
 该脚本验证的是外部数据源连通性与字段完整性，不代表内容已被官方核实。真实 LLM 的完整工作流仍需配置支持 tool calling 的模型，再按本节 CLI 示例执行；这一步可能产生模型费用，不属于自动 CI。
 
