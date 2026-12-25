@@ -203,7 +203,9 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
     seen_attractions: dict[str, date] = {}
 
     for day in plan.daily_itineraries:
-        if not any(city_matches(day.city, destination) for destination in req.destinations):
+        if not any(
+            city_matches(day.city, destination) for destination in req.destinations
+        ):
             issues.append(
                 _issue(
                     IssueSeverity.ERROR,
