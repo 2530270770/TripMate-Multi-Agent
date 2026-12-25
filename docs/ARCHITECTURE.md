@@ -137,3 +137,10 @@ WorkflowRunner -> LangGraph graph -> nodes -> EventSink (app/observability/event
 - API 错误统一为 `{"error": {"code", "message", "details?"}}`；领域异常映射为 404/409/422/500，未知异常只返回安全摘要。
 - SSE：事件 sink 先落库再向 EventBus 队列广播；`GET /events` 先回放持久化事件（可按 `after_id` 过滤）再按 `follow` 跟踪实时事件，trip 进入 resting 状态后结束。
 - Streamlit UI 只通过 HTTP 调用 API，不直接访问数据库：表单、澄清、确认/拒绝、每日行程/费用/审核/来源、执行轨迹、SSE 回放、版本与修改重规划；AppTest 覆盖渲染与表单提交。Docker Compose 启动 API 与 UI 两个服务，数据卷挂载 SQLite。
+
+## 10. 目的地一致性与城际交通证据
+
+- `PlannerAgent` 在结构化输出校验阶段检查目的地覆盖、日期范围、地点所属城市和同日重复地点 ID；无效草稿会返回给结构化执行器修复，而不是直接进入计划组装。
+- `validate_plan()` 再次执行独立确定性校验：请求目的地是否全部覆盖、日程城市是否合法、地点城市是否与日程一致、重复地点和 `source_refs` 是否缺失。
+- `assemble_plan()` 根据日程中的城市切换检查 `ResearchBundle.routes`。路线缺失或字段不完整会转成计划警告；路线证据不会被误当成已确认的交通班次，也不会自动加入预算。
+- 这组校验形成双层保护：Planner 输出阶段尽早拦截，最终审核阶段防止后续节点或其他计划来源绕过约束。
