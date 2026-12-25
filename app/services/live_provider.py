@@ -185,10 +185,15 @@ class _TTLCache:
         ]
 
     def __len__(self) -> int:
-        return sum(
-            1 for key in list(self._items)
-            if self.get(key, _MISSING) is not _MISSING
-        )
+        now = time.monotonic()
+        live_keys = []
+        for key, (expires_at, _value) in list(self._items.items()):
+            if now >= expires_at:
+                del self._items[key]
+                self.expired += 1
+            else:
+                live_keys.append(key)
+        return len(live_keys)
 
 
 def _unique(values: list[str]) -> list[str]:
