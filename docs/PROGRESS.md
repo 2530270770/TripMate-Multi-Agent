@@ -260,7 +260,7 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 - TTL 可通过 `LIVE_GEOCODE_CACHE_TTL_SECONDS`、`LIVE_PLACE_CACHE_TTL_SECONDS`、`LIVE_OVERPASS_CACHE_TTL_SECONDS`、`LIVE_NEGATIVE_CACHE_TTL_SECONDS` 调整；使用单调时钟计算过期时间，不依赖系统墙上时钟。
 - 增加 `LiveOpenDataProvider.cache_stats`，统计命中、未命中、过期与当前条目数；读取统计不会改变命中/未命中计数。
 - 保留同一次 notable + fallback 合并查询中地点对象的一致性，避免重复 OSM 条目因不同抓取时间戳产生不必要差异。
-- 计划增加调研质量摘要：候选地点数、目的地覆盖数、价格/开放时间/坐标缺失数、已查询路线中的可用数。仅报告可观测的完整性指标，不构造主观质量分数，不补造缺失事实。
+- 计划输出调研质量摘要：候选地点数、目的地覆盖数、价格/开放时间/坐标缺失数、已查询路线中的可用数。仅报告可观测的完整性指标，不构造主观质量分数，不补造缺失事实。
 - 测试覆盖正向缓存命中、Overpass TTL 过期后刷新、地理编码缓存复用、负向缓存短 TTL、数据质量摘要与原有异常响应行为。
 
 验证（GitHub Actions，commit `15a811d6c7ef5e6b32268bf19ccf70daa55b257e`）：
@@ -269,3 +269,21 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 - Python 3.12：**157 passed**。
 - 两个环境均通过依赖安装、compileall 与完整离线 pytest。
 - CI：[run 51777613800](https://github.com/2530270770/TripMate-Multi-Agent/actions/runs/51777613800)。
+
+
+## M9 — Live data acceptance and delivery close-out（进行中）
+
+目标：把真实数据验收从“临时手动请求”变成可复现、可留档的操作流程，同时继续将真实网络检查与离线 CI 分离。
+
+已实现：
+
+- 新增 `scripts.live_smoke`：显式构造 Live Provider，不受本地 `TOOL_PROVIDER` Mock 覆盖影响；按城市检查景点、餐厅、次日天气、Wikipedia 简介，并可选检查两个候选景点之间的步行路线。
+- 输出带时间戳的 JSON/Markdown 报告，记录来源、各数据类别覆盖、缓存统计、地点重复率，以及价格/开放时间/坐标缺失率；不生成虚构数据或主观综合评分。
+- 新增纯离线测试，验证质量指标计算和 partial 报告内容；真实网络请求不放入 pytest，避免公共服务限流和 CI 不稳定。
+- README 与 LIVE 文档更新了收尾状态和可复制的验收命令。
+
+待完成的最终验收：
+
+1. 在可联网环境运行 `uv run python -m scripts.live_smoke`，检查报告中的大阪/京都数据覆盖与错误。
+2. 若要验证完整真实 LLM 工作流，配置支持 tool calling 的模型后运行真实 CLI 请求；确认 Agent/Tool 轨迹、来源与 Reviewer 结果，不把 Mock LLM 测试当作真实模型验收。
+3. 将实际 Live Smoke 报告中的关键结果整理进交付记录。网络检查必须由真实运行环境执行，CI 只验证离线逻辑与脚本可编译。
