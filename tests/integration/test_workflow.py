@@ -254,7 +254,7 @@ class UnavailableReviewer:
         record = AgentExecutionRecord(
             run_id=f"unavailable-review-{self.review_calls}",
             agent_name="reviewer",
-            status=AgentRunStatus.FAILED,
+            status=AgentRunStatus.MODEL_ERROR,
         )
         review = ReviewResult(
             passed=False,
