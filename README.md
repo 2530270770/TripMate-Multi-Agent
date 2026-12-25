@@ -76,7 +76,7 @@ uv run pytest                       # 130 个测试，全部离线
 uv run python -m app.cli demo       # 内置的大阪+京都 5 天示例
 ```
 
-自然语言请求（Mock 模式下请给出明确日期与预算口径）：
+自然语言请求（默认真实联网检索；日本行程请使用 JPY 预算）：
 
 ```bash
 uv run python -m app.cli plan "2026-05-01 到 2026-05-03 去大阪和京都旅行，2人，人均预算8000元，喜欢动漫、美食、自然和历史，行程轻松一点，要求：不要安排太满"
@@ -108,7 +108,7 @@ uv run streamlit run frontend/app.py
 docker compose up --build
 ```
 
-- API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Mock + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。Compose 会把项目根目录 `.env` 中的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试等变量传入容器，因此本地 `.env` 配置为 live 时容器也运行真实模式（不构建时启用凭据）。
+- API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Live 旅行数据 Provider + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。Compose 会把项目根目录 `.env` 中的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试等变量传入容器，因此默认会联网请求真实旅行数据服务。
 - 已在本机验证：`docker build -t tripmate:test .`、容器内 `/health` 与 `POST /api/trips`、`docker compose config -q`。
 
 更多演示步骤与预期结果见 [docs/DEMO.md](docs/DEMO.md)；完整环境与命令见 [docs/SETUP.md](docs/SETUP.md)。
@@ -130,8 +130,8 @@ MAX_TASK_DURATION_SECONDS=240
 ## 4. 数据来源、Mock、真实模式与不确定性
 
 - 每个 `Place` / `WeatherInfo` / `DestinationInfo` / `RouteEstimate` 都带 `source_name`、`retrieved_at`、`data_origin`（`provider` / `mock` / `model_estimate` / `unknown`）；未知字段保持 `None`。
-- **Mock**（默认、测试与评估使用）：景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），**不是**实时或已核验信息。
-- **Live**（`TOOL_PROVIDER=live`）：真实公开数据源——OpenStreetMap Nominatim/Overpass（地点）、Open-Meteo（天气）、OSRM 兼容服务（步行/驾车路线）、Wikipedia（目的地简介）。每个结果保留真实 `source_name`、`source_url`、`retrieved_at`，`data_origin=provider`。开放数据是众包数据，仍需以官方渠道为准；来源署名见 [docs/LIVE.md](docs/LIVE.md)。
+- **Mock**（仅测试与离线评估使用）：景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），**不是**实时或已核验信息。
+- **Live**（默认 `TOOL_PROVIDER=live`）：真实公开数据源——OpenStreetMap Nominatim/Overpass（地点）、Open-Meteo（天气）、OSRM 兼容服务（步行/驾车路线）、Wikipedia（目的地简介）。每个结果保留真实 `source_name`、`source_url`、`retrieved_at`，`data_origin=provider`。开放数据是众包数据，仍需以官方渠道为准；来源署名见 [docs/LIVE.md](docs/LIVE.md)。
 - **模型估算**：Mock 模式使用固定每段每人 CNY 交通票价（`model_estimate`）；真实模式不再使用该固定票价表，本地交通费用不估算，仅保留交通方式/时长。两种模式都不做静默汇率换算；费用币种不一致会被确定性校验拒绝。
 - 计划警告、来源表与 UI 明确提示 Mock/估算/开放数据；真实模式没有价格的地点按未知处理并给出警告，不编造价格、评分、开放时间或来源 URL。
 - 没有真实支付、预订、酒店/机票库存。
@@ -194,13 +194,13 @@ uv run python -m eval.runner
 
 ## 8. 配置
 
-复制 `.env.example` 为 `.env` 后修改；默认值即可离线运行。主要环境变量：
+复制 `.env.example` 为 `.env` 后修改。默认旅行数据源为 Live，需要网络；主要环境变量：
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `LLM_PROVIDER` | `mock` | `mock` 或 `openai`（OpenAI 兼容 API） |
 | `LLM_MODEL` / `LLM_API_BASE` / `LLM_API_KEY` | 空 | `openai` 模式需要 model 与 key；密钥只通过环境变量提供 |
-| `TOOL_PROVIDER` | `mock` | `mock`（离线演示/测试）或 `live`（真实开放数据源，见 [docs/LIVE.md](docs/LIVE.md)） |
+| `TOOL_PROVIDER` | `live` | `live`（真实开放数据源）；Mock 仅用于隔离测试/离线评估 |
 | `LIVE_USER_AGENT` / `LIVE_HTTP_TIMEOUT_SECONDS` | 见 LIVE.md / `25` | 真实模式请求公开服务的 User-Agent 与 HTTP 超时 |
 | `MAX_AGENT_STEPS` | `6` | 单个 Agent 执行最大步数 |
 | `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
