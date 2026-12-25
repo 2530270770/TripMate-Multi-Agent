@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
 
     # Travel data provider
-    tool_provider: str = "mock"
+    tool_provider: str = "live"
     # Live open-data provider (TOOL_PROVIDER=live): public, key-free services.
     nominatim_url: str = "https://nominatim.openstreetmap.org"
     overpass_url: str = "https://overpass.openstreetmap.fr/api/interpreter"
