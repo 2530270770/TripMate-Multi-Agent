@@ -528,6 +528,10 @@ async def test_plan_assembly_in_live_mode_does_not_use_mock_fare_table():
     assert any("本地交通费用未估算" in warning for warning in plan.warnings)
     assert any("开放数据源" in warning for warning in plan.warnings)
     assert any(ref.data_origin is DataOrigin.PROVIDER for ref in plan.provenance)
+    quality = next(warning for warning in plan.warnings if "调研质量摘要" in warning)
+    assert "地点候选 2 个" in quality
+    assert "价格缺失 0/2" in quality
+    assert "开放时间缺失 1/2" in quality
     # costs come from the provider record (600 JPY * 2) without converting currency
     assert items[0].estimated_cost == Decimal("1200")
     assert items[0].currency == "JPY"
