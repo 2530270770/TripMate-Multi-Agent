@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.api.schemas import TripCreatePayload, TripPatchPayload, TripResumePayload
@@ -75,18 +75,21 @@ async def stream_events(
     request: Request,
     follow: bool = Query(default=True, description="Keep following live events while the trip is active"),
     after_id: int | None = Query(default=None, ge=0, description="Only return events with id greater than this"),
+    last_event_id: int | None = Header(default=None, alias="Last-Event-ID", ge=0),
 ) -> StreamingResponse:
-    """Server-Sent Events: replay persisted progress events and optionally follow live ones."""
+    """Replay/follow persisted SSE events; supports standard Last-Event-ID reconnects."""
     service = _service(request)
     service.require_trip(trip_id)
     repository = service.repository
     bus = service.event_bus
     queue = bus.subscribe(trip_id)
+    # An explicit query parameter takes precedence over the standard SSE reconnect header.
+    resume_after_id = after_id if after_id is not None else last_event_id
 
     async def event_stream():
-        last_sent = after_id or 0
+        last_sent = resume_after_id or 0
         try:
-            for event in repository.list_events(trip_id, after_id=after_id):
+            for event in repository.list_events(trip_id, after_id=resume_after_id):
                 if event.event_id is not None and event.event_id > last_sent:
                     last_sent = event.event_id
                     yield _sse(event)
@@ -101,8 +104,18 @@ async def stream_events(
                         if queue.empty():
                             break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=0.5)
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except asyncio.TimeoutError:
+                    # Keep proxies and browsers from treating an active stream as idle.
+                    yield ": keep-alive\\n\\n"
+                    continue
+                if event is None:
+                    # A bounded subscriber queue overflowed. Recover every missed
+                    # event from the durable log, then resume consuming live events.
+                    for missed in repository.list_events(trip_id, after_id=last_sent):
+                        if missed.event_id is not None and missed.event_id > last_sent:
+                            last_sent = missed.event_id
+                            yield _sse(missed)
                     continue
                 if event.event_id is not None and event.event_id <= last_sent:
                     continue
