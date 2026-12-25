@@ -77,16 +77,16 @@ class ReviewerAgent:
         if not result.ok or not isinstance(result.output, SemanticReviewOutput):
             detail = result.error_message or result.status.value
             review = ReviewResult(
-                passed=True,
+                passed=False,
                 issues=[
                     ReviewIssue(
-                        severity=IssueSeverity.WARNING,
+                        severity=IssueSeverity.ERROR,
                         category=IssueCategory.OTHER,
                         description=f"语义审核未完成（{result.status.value}）：{detail}",
-                        suggested_fix="可重新运行审核；当前仅依据确定性校验结果。",
+                        suggested_fix="检查模型配置或服务可用性后重试；语义审核完成前不能将计划标记为审核通过。",
                     )
                 ],
-                summary="Semantic review was unavailable; deterministic review still applies.",
+                summary="Semantic review was unavailable; the plan cannot be marked as fully reviewed.",
                 reviewer="semantic",
                 model=self.model_name,
             )
