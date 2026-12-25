@@ -512,7 +512,7 @@ class LiveOpenDataProvider:
         )
         # Keep the first retrieved copy so cached lookups stay consistent across
         # merged Overpass queries (notable + fallback lists).
-        self._place_cache.setdefault(place_id, place)
+        self._place_cache.set(place_id, place)
         return place
 
     def _overpass_query(
