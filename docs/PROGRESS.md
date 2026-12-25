@@ -282,6 +282,13 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 - 新增纯离线测试，验证质量指标计算和 partial 报告内容；真实网络请求不放入 pytest，避免公共服务限流和 CI 不稳定。
 - README 与 LIVE 文档更新了收尾状态和可复制的验收命令。
 
+离线验证（GitHub Actions，commit `80d2cf6e6915ca55484cd4dd809e0aa0550e8069`）：
+
+- Python 3.11：**159 passed**。
+- Python 3.12：**159 passed**。
+- 两个环境均通过依赖安装、compileall 与完整 pytest。
+- CI：[run 51779395082](https://github.com/2530270770/TripMate-Multi-Agent/actions/runs/51779395082)。
+
 待完成的最终验收：
 
 1. 在可联网环境运行 `uv run python -m scripts.live_smoke`，检查报告中的大阪/京都数据覆盖与错误。
