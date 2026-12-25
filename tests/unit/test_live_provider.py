@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -422,6 +423,44 @@ async def test_live_provider_error_mapping():
     async with client3:
         with pytest.raises(ProviderError):
             await provider3._get_json("https://example.invalid/x")
+
+
+async def test_live_provider_retries_transient_failure_with_injected_client(monkeypatch):
+    calls = 0
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ConnectError("temporary DNS failure", request=request)
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = LiveOpenDataProvider(live_settings(), http_client=client)
+    async with client:
+        result = await provider._get_json("https://example.invalid/status")
+    assert result == {"ok": True}
+    assert calls == 2
+
+
+async def test_live_provider_error_includes_upstream_host_and_root_cause():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("DNS lookup failed", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = LiveOpenDataProvider(live_settings(), http_client=client)
+    async with client:
+        with pytest.raises(ProviderUnavailableError) as error:
+            await provider._get_json("https://wiki.example.invalid/api", retry=False)
+    message = str(error.value)
+    assert "wiki.example.invalid" in message
+    assert "ConnectError" in message
+    assert "DNS lookup failed" in message
 
 
 async def test_live_overpass_uses_fallback_endpoint_on_transient_failure():
