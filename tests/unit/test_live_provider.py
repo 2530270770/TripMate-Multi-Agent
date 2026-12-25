@@ -531,3 +531,40 @@ async def test_plan_assembly_in_live_mode_does_not_use_mock_fare_table():
     # costs come from the provider record (600 JPY * 2) without converting currency
     assert items[0].estimated_cost == Decimal("1200")
     assert items[0].currency == "JPY"
+
+
+def test_default_settings_use_live_travel_data_without_changing_llm_default():
+    settings = Settings(_env_file=None)
+    assert settings.tool_provider == "live"
+    # The offline LLM is separate from travel data and does not synthesize provider facts.
+    assert settings.llm_provider == "mock"
+
+
+async def test_live_provider_rejects_malformed_overpass_payload():
+    provider, client = make_provider(lambda request: httpx.Response(200, json={}))
+    provider._geocode_cache["osaka"] = {
+        "lat": 34.69,
+        "lon": 135.50,
+        "bbox": (34.5, 135.3, 34.8, 135.6),
+        "display_name": "Osaka, Japan",
+        "name": "Osaka",
+    }
+    async with client:
+        with pytest.raises(ProviderError, match="invalid response"):
+            await provider._fetch_overpass("Osaka", "attraction", notable_only=False)
+
+
+async def test_live_provider_rejects_malformed_open_meteo_payload():
+    provider, client = make_provider(lambda request: httpx.Response(200, json={}))
+    async with client:
+        with pytest.raises(ProviderError, match="invalid daily weather response"):
+            await provider._weather_request(
+                "https://api.open-meteo.com/v1/forecast",
+                {"lat": 34.69, "lon": 135.50},
+                date(2026, 5, 1),
+                date(2026, 5, 1),
+                mode="forecast",
+                source_name="Open-Meteo forecast API",
+                notes="test",
+                location="Osaka",
+            )
