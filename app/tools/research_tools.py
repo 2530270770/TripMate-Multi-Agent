@@ -18,7 +18,7 @@ class SearchAttractionsInput(BaseModel):
 
     destination: str = Field(min_length=1, description="Destination city or region")
     interests: list[str] = Field(default_factory=list, description="Interests to rank candidates by")
-    limit: int = Field(default=5, ge=1, le=20)
+    limit: int = Field(default=8, ge=1, le=20, description="Number of candidates; use 8+ for multi-day trips")
 
 
 class SearchRestaurantsInput(BaseModel):
@@ -26,7 +26,7 @@ class SearchRestaurantsInput(BaseModel):
 
     destination: str = Field(min_length=1, description="Destination city or region")
     preferences: list[str] = Field(default_factory=list, description="Cuisine or dietary preferences")
-    limit: int = Field(default=4, ge=1, le=20)
+    limit: int = Field(default=6, ge=1, le=20, description="Number of candidates; use 6+ for multi-day trips")
 
 
 class GetPlaceDetailsInput(BaseModel):

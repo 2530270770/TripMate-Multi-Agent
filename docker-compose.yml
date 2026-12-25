@@ -2,13 +2,22 @@ services:
   api:
     build: .
     environment:
-      LLM_PROVIDER: mock
-      TOOL_PROVIDER: mock
+      LLM_PROVIDER: "${LLM_PROVIDER:-mock}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_API_BASE: "${LLM_API_BASE:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_TEMPERATURE: "${LLM_TEMPERATURE:-0}"
+      TOOL_PROVIDER: "${TOOL_PROVIDER:-mock}"
+      LIVE_USER_AGENT: "${LIVE_USER_AGENT:-TripMate/0.6 (self-hosted open-data travel planner; https://localhost/tripmate) httpx/0.28}"
       DATABASE_PATH: /data/tripmate.db
       CHECKPOINT_BACKEND: sqlite
       CHECKPOINT_PATH: /data/checkpoints.sqlite
       LOG_LEVEL: INFO
       MAX_REPLANNING_ATTEMPTS: 2
+      MAX_TASK_DURATION_SECONDS: "${MAX_TASK_DURATION_SECONDS:-90}"
+      TOOL_TIMEOUT_SECONDS: "${TOOL_TIMEOUT_SECONDS:-10}"
+      TOOL_MAX_RETRIES: "${TOOL_MAX_RETRIES:-1}"
+      TOOL_RETRY_BACKOFF_SECONDS: "${TOOL_RETRY_BACKOFF_SECONDS:-0.05}"
     ports:
       - "8000:8000"
     volumes:

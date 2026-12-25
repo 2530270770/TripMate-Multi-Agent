@@ -395,6 +395,7 @@ def assemble_plan(
     *,
     plan_version: int = 1,
     plan_id: str | None = None,
+    enable_transport_estimates: bool = True,
 ) -> TravelPlan:
     """Turn a validated draft into a TravelPlan with code-computed costs and provenance."""
     lookup = research.place_lookup()
@@ -403,6 +404,7 @@ def assemble_plan(
     used_ids: set[str] = set()
     transport_estimated = False
     transport_not_priced = False
+    transport_not_estimated = False
     unknown_price_places: list[str] = []
     default_mode = _default_transport_mode(request)
 
@@ -428,7 +430,9 @@ def assemble_plan(
             travel_minutes = draft_item.travel_duration_from_previous_minutes
             transport_cost = Decimal("0")
             transport_currency: str | None = None
-            if travel_minutes is not None and travel_minutes > 0:
+            if travel_minutes is not None and travel_minutes > 0 and not enable_transport_estimates:
+                transport_not_estimated = True
+            elif travel_minutes is not None and travel_minutes > 0:
                 mode = draft_item.transport_mode or default_mode
                 fare = transport_fare(mode)
                 if request.currency == MOCK_FARE_CURRENCY:
@@ -475,13 +479,20 @@ def assemble_plan(
     has_mock_data = any(
         source.data_origin is DataOrigin.MOCK for source in research.provenance(used_places)
     )
+    has_provider_data = any(
+        source.data_origin is DataOrigin.PROVIDER for source in research.provenance(used_places)
+    )
     if has_mock_data:
         warnings.append("部分或全部调研与价格数据来自 TripMate Mock 数据，仅用于演示，不代表实时或已核验信息。")
+    if has_provider_data:
+        warnings.append("部分数据来自开放数据源（OpenStreetMap / Open-Meteo / Wikipedia 等），开放时间、票价与地点信息可能变化，请以官方渠道为准。")
     warnings.append("费用估算仅覆盖行程中的活动、餐饮与本地交通；住宿与城际交通未计入，除非用户另行提供。")
     if transport_estimated:
         warnings.append("本地交通费用为 TripMate 模型估算（按每段每人固定票价，非服务商实时数据）。")
     if transport_not_priced:
         warnings.append("行程币种不是 CNY，未估算本地交通费用（Mock 票价表仅提供 CNY，未做汇率换算）。")
+    if transport_not_estimated:
+        warnings.append("本地交通费用未估算：当前数据源模式未提供可验证的交通票价，仅保留行程时间与交通方式。")
     for name in _unique(unknown_price_places):
         warnings.append(f"{name} 缺少价格数据，费用按 0 估算。")
 

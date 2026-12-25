@@ -234,7 +234,11 @@ class MockTravelProvider:
 def create_travel_provider(settings: Settings) -> TravelDataProvider:
     if settings.tool_provider == "mock":
         return MockTravelProvider()
+    if settings.tool_provider == "live":
+        from app.services.live_provider import LiveOpenDataProvider
+
+        return LiveOpenDataProvider(settings)
     raise ConfigurationError(
-        f"Unsupported TOOL_PROVIDER '{settings.tool_provider}'. Only 'mock' is implemented; "
-        "add a TravelDataProvider adapter to integrate a live provider."
+        f"Unsupported TOOL_PROVIDER '{settings.tool_provider}'. Use 'mock' or 'live'; "
+        "add a TravelDataProvider adapter to integrate another provider."
     )

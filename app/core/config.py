@@ -35,6 +35,19 @@ class Settings(BaseSettings):
 
     # Travel data provider
     tool_provider: str = "mock"
+    # Live open-data provider (TOOL_PROVIDER=live): public, key-free services.
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    overpass_url: str = "https://overpass.openstreetmap.fr/api/interpreter"
+    overpass_fallback_url: str = "https://overpass-api.de/api/interpreter"
+    open_meteo_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+    open_meteo_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    routing_url: str = "https://routing.openstreetmap.de"
+    wikipedia_url: str = "https://zh.wikipedia.org/w/api.php"
+    wikipedia_fallback_url: str = "https://en.wikipedia.org/w/api.php"
+    # Wikimedia requires a User-Agent with contact info; replace the local URL for public deployments.
+    live_user_agent: str = "TripMate/0.6 (self-hosted open-data travel planner; https://localhost/tripmate) httpx/0.28"
+    live_http_timeout_seconds: float = Field(default=25.0, gt=0, le=120)
+    nominatim_min_interval_seconds: float = Field(default=1.1, ge=0, le=10)
 
     # Harness limits
     max_agent_steps: int = Field(default=6, ge=1, le=30)

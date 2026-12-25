@@ -93,7 +93,11 @@ def build_agent_suite(core: CoreDependencies) -> AgentSuite:
     max_context = settings.max_context_chars
     supervisor = SupervisorAgent(core.agent_executor, max_context_chars=max_context)
     research = ResearchAgent(core.agent_executor, max_context_chars=max_context)
-    planner = PlannerAgent(core.agent_executor, max_context_chars=max_context)
+    planner = PlannerAgent(
+        core.agent_executor,
+        max_context_chars=max_context,
+        enable_transport_estimates=(settings.tool_provider == "mock"),
+    )
     reviewer = ReviewerAgent(
         core.agent_executor,
         max_context_chars=max_context,

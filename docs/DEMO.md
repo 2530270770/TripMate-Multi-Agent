@@ -6,7 +6,7 @@
 
 ```bash
 uv sync
-uv run pytest                      # 应看到 "130 passed"
+uv run pytest                      # 应看到 "142 passed"
 ```
 
 ## 1. 本地 CLI（最快）
@@ -159,10 +159,40 @@ uv run python -m eval.runner
 docker compose up --build
 ```
 
-- API：<http://localhost:8000>，UI：<http://localhost:8501>。数据卷 `tripmate_data` 持久化 SQLite；默认 Mock 模式、SQLite Checkpoint。停止：`docker compose down`（`-v` 会删除数据卷）。
+- API：<http://localhost:8000>，UI：<http://localhost:8501>。数据卷 `tripmate_data` 持久化 SQLite；默认 Mock 模式、SQLite Checkpoint。Compose 会读取项目根目录 `.env` 的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试变量并传入 API 容器，因此 `.env` 为 live 时容器也使用真实模式。停止：`docker compose down`（`-v` 会删除数据卷）。
 
 ## 7. 观察 Harness 治理
 
 - 工具只能在 `ToolRegistry` 注册并通过 `ToolExecutor` 调用；未知/未授权/参数错误工具不会执行，并作为结构化 `ToolMessage` 反馈给模型（见测试）。
 - 步数、工具调用数、任务时长、Token（provider 提供 usage 时）与重规划次数都有明确上限；超限以明确状态失败（`max_steps_exceeded`、`tool_budget_exceeded`、`time_exceeded`、`token_budget_exceeded`），不静默截断。
-- Mock 模式下模型/数据均为演示实现；请结合实际配置（真实 OpenAI 兼容模型与自研 Provider 适配器）评估真实环境表现。
+- Mock 模式下模型/数据均为演示实现；真实模式（OpenAI 兼容 LLM + `TOOL_PROVIDER=live` 内置开放数据适配器）见下一节与 [LIVE.md](LIVE.md)。
+
+## 8. 真实模式演示（LLM + 开放数据）
+
+真实模式不是 Mock 的替代开关，而是两个独立维度：
+- `LLM_PROVIDER=openai` + `LLM_MODEL` + `LLM_API_BASE` + `LLM_API_KEY`：真实 LLM（需支持 tool calling）。
+- `TOOL_PROVIDER=live`：真实开放数据（OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key）。
+
+在 `.env` 中设置这些值，并按需放入：
+
+```dotenv
+TOOL_TIMEOUT_SECONDS=45
+TOOL_MAX_RETRIES=2
+TOOL_RETRY_BACKOFF_SECONDS=1.0
+MAX_TASK_DURATION_SECONDS=360
+```
+
+使用临近真实当前日期的短行程示例：
+
+```bash
+uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-27 去大阪旅行，2人，总预算100000日元，喜欢历史和美食，行程轻松一点，要求：包含本地美食"
+```
+
+真实模式演示检查点：
+1. CLI 输出中来源为 `OpenStreetMap (Overpass API)` / `Open-Meteo forecast API` / `Wikipedia (Chinese/English)`，并带有真实 `source_url`。
+2. 计划活动的地点数据来自真实 OSM 对象，含真实坐标、开放时间（若有）和 `data_origin=provider`。
+3. 天气来自 Open-Meteo；若日期超出预报窗口会出现缺失警告，不会编造。
+4. 预算币种使用当地币种（日本用 `JPY`）；价格缺失时计划会给出警告。
+5. 公开服务可能耗时较长或临时失败，日志中会看到重试；某分支失败时工作流可继续并带警告。
+
+真实模式的限制、数据来源署名与 API/UI 用法见 [LIVE.md](LIVE.md)。

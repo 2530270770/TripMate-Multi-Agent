@@ -189,3 +189,43 @@ uv run python -m app.cli demo
 - 新开发者可按 [../README.md](../README.md) 与 [SETUP.md](SETUP.md) 使用 `uv sync` 复现 CLI、API、UI 与 Docker 演示。
 - 测试使用声明命令即可离线运行；评估结果可复现（Mock 模式除延迟/时间戳外确定性）。
 - 已知限制已在 README 与 [EVALUATION.md](EVALUATION.md) 记录：仅 Mock 数据 Provider、真实 LLM 未自动评估、单进程同步 API/EventBus、SQLite 仅单实例演示、Token 预算依赖 Provider usage、不实现真实预订/支付/汇率换算、UI 不包含地图等。
+
+## 后续增强 — 真实 LLM 与 Live 开放数据模式（2026-12-25）
+
+> 该增强取代 M6 阶段“仅 Mock 数据 Provider”的状态；M6 的评估/测试基线保持不变。
+
+实现内容：
+
+- 新增 `app/services/live_provider.py`：实现 `TravelDataProvider` 六类接口的真实版本：
+  - Nominatim 地理编码/范围（带节流与缓存）；
+  - OpenStreetMap Overpass 景点/餐厅/地点详情（notable 查询 + 兜底查询，主/备 Overpass 实例，摘要缓存）；
+  - Open-Meteo 预报/近期与历史归档天气；
+  - routing.openstreetmap.de 的 OSRM 兼容步行/驾车路线（`transit` 明确不可用，不编造）；
+  - Wikipedia 中文/英文目的地简介（标题直查、英文回退）。
+  - 所有记录带真实 `source_name`、`source_url`、`retrieved_at`、`data_origin=provider`；价格/评分/时长缺失时保持 `None`，仅在 `fee=no` 或 `charge` 明确带三位币种代码时解析费用；不做猜测。
+  - HTTP 422/5xx/超时映射为可重试 Provider 错误；GET 与 Overpass 有有限重试/备用实例，Nominatim 遵守最小间隔；Wikimedia User-Agent 使用带可联系 URL 的默认值，并可通过 `LIVE_USER_AGENT` 覆盖。
+- 配置/工厂：`Settings` 增加 live 端点、UA、HTTP 超时、Nominatim 间隔；`create_travel_provider` 支持 `TOOL_PROVIDER=live`；`.env.example` 记录可用变量。
+- 真实模式不静默混用 Mock：`PlannerAgent` 在 live 模式禁用固定 CNY 交通票价表；`assemble_plan` 对开放数据与“未估算本地交通费用”给出明确警告。
+- 真实 LLM 适配：Research 提示词增加“每个目的地每类搜索一次、避免重复/过多 `get_place_details`”等约束；工具默认候选数提高（景点 8、餐厅 6），以支持多天行程并控制真实模型工具循环；CLI 统一 UTF-8 输出（`errors=replace`），修复 Windows 下真实内容（如 Wikipedia 含非 GBK 字符）打印 JSON 失败的问题。
+- 测试：新增 `tests/unit/test_live_provider.py`（MockTransport 覆盖搜索/缓存/详情/天气/路线/百科/错误映射/备用 Overpass/规划组装 live 模式）与 `tests/unit/test_cli.py`（stdio 配置）；总测试数 142。
+- 文档：新增 [LIVE.md](LIVE.md)；更新 `README.md`、`SETUP.md`、`DEMO.md`、`ARCHITECTURE.md`、`.env.example`，补充来源/署名、汇率与价格规则、真实模式配置、限制与演示步骤。
+- Docker Compose：API 容器的 `LLM_*`、`TOOL_PROVIDER`、`LIVE_USER_AGENT` 与真实模式超时/重试参数改为从项目根目录 `.env` 插值（未设置时仍默认 Mock），因此本地 `.env` 切换为 live 后 `docker compose up --build` 同样使用真实模式；`docker compose config -q` 验证通过。
+
+验证命令与结果（2026-12-25，本机）：
+
+```bash
+uv run pytest
+uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行，2人，总预算50000日元，喜欢历史和美食，行程轻松一点，要求：包含本地美食" --json
+```
+
+- `pytest`：142 passed in 9.56s（全部离线；Live Provider 测试使用 `httpx.MockTransport`，不访问网络）。
+- Live Provider 手动冒烟（真实网络，不进入 pytest）：大阪景点、餐厅、Open-Meteo 预报、Wikipedia 摘要、地点详情、步行路线均返回真实来源；例如大阪城 `osm:way:34619038`，`source_url=https://www.openstreetmap.org/way/34619038`，费用 700 JPY，天气来源 Open-Meteo forecast API。
+- 真实 LLM + Live 端到端（本地 `.env`：`LLM_PROVIDER=openai`、模型 `deepseek-flash`、`TOOL_PROVIDER=live`；请求：大阪 1 天、2 人、总预算 50000 JPY、兴趣历史/美食、轻松、要求包含本地美食）：
+  - 最终状态 `completed`，`plan_version=1`，`review_status=passed_with_warnings`；
+  - 费用总额 1400 JPY（大阪城门票 700 JPY × 2 人），其余地点价格未知按 0 计并给出警告；
+  - 6 条 Agent 记录均 completed（Supervisor、3 个 Research 分支、Planner、Reviewer）；7 次工具调用均 success（search_attractions、search_restaurants、get_weather、2×search_destination_info、2×get_place_details）；无模型/工具错误；
+  - 计划来源包含 OpenStreetMap（具体 OSM 对象 URL）、Open-Meteo 预报、Wikipedia（中文）条目 URL；
+  - 语义 Reviewer 给出 8 条 warning/info 级建议（折返、名称音译、雨天备选、价格缺失等），未伪装通过错误。
+  - 说明：真实 LLM 调用较慢（本机单次规划/审核约 1–2 分钟，整趟数分钟）；首次 2 天验证因 CLI 在 Windows 重定向输出时 GBK 编码失败而退出，已通过 CLI UTF-8 配置修复后重跑上述 1 天请求成功。
+
+已知限制（真实模式）：见 [LIVE.md](LIVE.md) 与 README；真实公开数据不保证完整/实时，当前不支持汇率换算、本地交通费用估算和 `transit` 路线；真实 LLM 行为的确定性/质量不在自动 Mock 评估覆盖范围。

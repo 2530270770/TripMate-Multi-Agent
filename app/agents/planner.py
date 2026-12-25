@@ -28,10 +28,18 @@ class PlanResult(BaseModel):
 class PlannerAgent:
     name = "planner"
 
-    def __init__(self, executor: AgentExecutor, *, max_context_chars: int = 24000, max_steps: int = 4) -> None:
+    def __init__(
+        self,
+        executor: AgentExecutor,
+        *,
+        max_context_chars: int = 24000,
+        max_steps: int = 4,
+        enable_transport_estimates: bool = True,
+    ) -> None:
         self.executor = executor
         self.max_context_chars = max_context_chars
         self.max_steps = max_steps
+        self.enable_transport_estimates = enable_transport_estimates
 
     async def plan(
         self,
@@ -93,7 +101,13 @@ class PlannerAgent:
             )
         draft = result.output
         try:
-            plan = assemble_plan(draft, request, research, plan_version=plan_version)
+            plan = assemble_plan(
+                draft,
+                request,
+                research,
+                plan_version=plan_version,
+                enable_transport_estimates=self.enable_transport_estimates,
+            )
         except PlanAssemblyError as exc:
             return PlanResult(
                 ok=False,

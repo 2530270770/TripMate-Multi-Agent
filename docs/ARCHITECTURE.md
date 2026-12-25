@@ -84,7 +84,7 @@ Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理�
 
 ## 5. 工具与数据来源
 
-- `TravelDataProvider` 协议定义六类数据接口：景点、餐厅、地点详情、天气、路线、目的地信息。MockProvider 是当前唯一适配器。
+- `TravelDataProvider` 协议定义六类数据接口：景点、餐厅、地点详情、天气、路线、目的地信息。`MockTravelProvider`（离线/测试/评估）与 `LiveOpenDataProvider`（`TOOL_PROVIDER=live`，真实公开数据）实现该协议。
 - 每个 `Place`/`WeatherInfo`/`DestinationInfo`/`RouteEstimate` 都必须带 `source_name`、`retrieved_at`、`data_origin`（`provider|mock|model_estimate|unknown`）；未知字段保持 `None`。
 - 当前所有 Mock 目录数据标注 `data_origin=mock`；本地交通费用与部分时长是 `model_estimate`（固定估算表，仅 CNY），不会与其它币种静默混合。
 - 计划输出与 UI 明确提示 Mock/估算数据，不把演示数据描述为实时或已核验信息。
@@ -100,7 +100,7 @@ Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理�
 
 - 单元测试：模型校验、预算/校验规则、解析器、Provider 归一化、工具注册/执行（权限、参数、超时、重试、预算）、ContextManager 约束保留、ExecutionLoop 限制与结构化修复、确定性路由、规划组装。
 - 集成测试：单 Agent 端到端、并行研究部分失败、LangGraph 成功路径、澄清、确定性/语义失败触发重规划、重规划上限、事件序列、状态可序列化。
-- 全部离线：Mock LLM + Mock Provider；真实 LLM/Provider 仅通过环境变量配置。
+- 测试全部离线：Mock LLM + Mock Provider，外加 Live Provider 的 HTTP Mock 测试；真实 LLM/`TOOL_PROVIDER=live` 仅通过环境变量启用（见 [LIVE.md](LIVE.md)）。
 
 ## 8. 里程碑演进
 

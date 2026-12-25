@@ -2,7 +2,7 @@
 
 > 基于 **LangGraph + LangChain + Pydantic v2 + FastAPI + Streamlit** 的可运行工程：多个专业 Agent 协作收集旅行信息、规划行程、审核方案，并通过轻量级 **Agent Harness** 治理工具调用、上下文、执行预算与异常；支持 Checkpoint/HITL、SQLite 持久化、评估与演示 UI。
 
-**项目状态：M1–M6 全部完成**（按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现、测试、更新文档并提交）。默认使用离线 **Mock LLM + Mock 数据 Provider**，无需任何 API Key 即可完整演示。
+**项目状态：M1–M6 全部完成**（按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现、测试、更新文档并提交）。默认使用离线 **Mock LLM + Mock 数据 Provider**，无需任何 API Key 即可完整演示；也支持 **真实 LLM + 真实开放数据**（`TOOL_PROVIDER=live`，OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key），配置见 [docs/LIVE.md](docs/LIVE.md)。
 
 TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。
 
@@ -14,7 +14,7 @@ TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付�
 |---|---|---|
 | 需求解析与完整性检查 | `app/agents/supervisor.py`、`app/services/requirements.py` | LLM/Mock 提取结构化字段；缺失关键信息时请求用户补充，不猜测 |
 | Multi-Agent 编排 | `app/orchestration/` | LangGraph 类型化状态、条件路由、并行调研分支、有限重规划、`interrupt`/resume |
-| Research 工具调用 | `app/tools/`、`app/services/providers.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；Provider 适配器隔离外部服务 |
+| Research 工具调用 | `app/tools/`、`app/services/providers.py`、`app/services/live_provider.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；Mock 与 Live 开放数据 Provider 适配器隔离外部服务 |
 | Planner 结构化规划 | `app/agents/planner.py`、`app/services/planning.py` | 输出 `PlanDraft`（引用 research 的 place_id），代码组装 `TravelPlan` 并计算费用与来源 |
 | Reviewer 双层审核 | `app/agents/reviewer.py`、`app/services/validation.py` | 确定性规则校验 + 语义 LLM 审核，合并为结构化 `ReviewResult` |
 | 有界重规划 | `app/orchestration/routing.py`、`app/orchestration/nodes.py` | 默认最多 2 次（可配置）；达到上限后返回最佳计划并保留未解决问题 |
@@ -108,17 +108,41 @@ uv run streamlit run frontend/app.py
 docker compose up --build
 ```
 
-- API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Mock + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。
+- API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Mock + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。Compose 会把项目根目录 `.env` 中的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试等变量传入容器，因此本地 `.env` 配置为 live 时容器也运行真实模式（不构建时启用凭据）。
 - 已在本机验证：`docker build -t tripmate:test .`、容器内 `/health` 与 `POST /api/trips`、`docker compose config -q`。
 
 更多演示步骤与预期结果见 [docs/DEMO.md](docs/DEMO.md)；完整环境与命令见 [docs/SETUP.md](docs/SETUP.md)。
 
-## 4. 数据来源、Mock 与不确定性
+### 真实模式（使用真实 LLM 与真实旅行数据）
+
+在 `.env` 中设置真实 LLM（`LLM_PROVIDER=openai`、`LLM_MODEL`、`LLM_API_BASE`、`LLM_API_KEY`）并设置：
+
+```dotenv
+TOOL_PROVIDER=live
+TOOL_TIMEOUT_SECONDS=45
+TOOL_MAX_RETRIES=2
+TOOL_RETRY_BACKOFF_SECONDS=1.0
+MAX_TASK_DURATION_SECONDS=240
+```
+
+然后使用与 Mock 相同的 CLI / API / UI 命令。真实模式需要网络；预计单次请求比 Mock 慢，数据源与限制见 [docs/LIVE.md](docs/LIVE.md)。
+
+## 4. 数据来源、Mock、真实模式与不确定性
 
 - 每个 `Place` / `WeatherInfo` / `DestinationInfo` / `RouteEstimate` 都带 `source_name`、`retrieved_at`、`data_origin`（`provider` / `mock` / `model_estimate` / `unknown`）；未知字段保持 `None`。
-- 当前唯一实现的 Provider 是 **Mock**：景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），**不是**实时或已核验信息。
-- 本地交通费用（固定每段每人票价）与部分时长是 **模型估算**（`model_estimate`），仅提供 CNY 估算，不做静默汇率换算。
-- 计划警告、来源表与 UI 明确提示 Mock/估算数据；真实 Provider 可经 `TravelDataProvider` 协议实现并通过 `TOOL_PROVIDER` 选择，需自行补充适配器。
+- **Mock**（默认、测试与评估使用）：景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），**不是**实时或已核验信息。
+- **Live**（`TOOL_PROVIDER=live`）：真实公开数据源——OpenStreetMap Nominatim/Overpass（地点）、Open-Meteo（天气）、OSRM 兼容服务（步行/驾车路线）、Wikipedia（目的地简介）。每个结果保留真实 `source_name`、`source_url`、`retrieved_at`，`data_origin=provider`。开放数据是众包数据，仍需以官方渠道为准；来源署名见 [docs/LIVE.md](docs/LIVE.md)。
+- **模型估算**：Mock 模式使用固定每段每人 CNY 交通票价（`model_estimate`）；真实模式不再使用该固定票价表，本地交通费用不估算，仅保留交通方式/时长。两种模式都不做静默汇率换算；费用币种不一致会被确定性校验拒绝。
+- 计划警告、来源表与 UI 明确提示 Mock/估算/开放数据；真实模式没有价格的地点按未知处理并给出警告，不编造价格、评分、开放时间或来源 URL。
+- 没有真实支付、预订、酒店/机票库存。
+
+### 真实模式的已知数据限制
+
+- OSM 通常不提供价格、评分与统一游玩时长；预算功能只在数据确实提供价格时有意义。OSM 的 `charge`/`fee` 仅在带明确币种或免费标记时使用。
+- 真实模式不做汇率换算：日本行程请用 `JPY`；使用 `CNY` 预算时，已知以 JPY 计价的景点会触发币种不一致错误。
+- 天气仅覆盖 Open-Meteo 可用窗口（未来约 16 天、最近约 7 天预报；更早走历史归档）；更远未来不编造天气。
+- `transit` 真实路由暂不可用；仅支持 `walking`、`driving` 距离/时长，且不含票价。
+- 公开服务可能限流、超时或部分失败；系统会重试、使用备用 Overpass 实例并降级为警告，但真实模式天然不如 Mock 确定。
 - 没有真实支付、预订、酒店/机票库存；不编造开放时间、价格、评分或来源 URL。
 
 ## 5. 确定性校验与重规划
@@ -137,7 +161,7 @@ docker compose up --build
 uv run pytest
 ```
 
-最近一次结果：**130 passed in ~6.2s**（全部离线，Mock LLM + Mock Provider）。覆盖：
+最近一次结果：**142 passed in ~9.6s**（全部离线；Mock LLM/Provider，另含 live Provider 的 HTTP Mock 测试）。覆盖：
 - 单元：Pydantic 校验、预算/校验规则、解析器、Provider 归一化与 Mock 来源、规划组装、工具注册/权限/参数/超时/重试/预算、ContextManager 约束保留、ExecutionLoop 限制（步数/工具调用/时长/Token/结构化修复）、候选校验器、路由、用户编辑约束保留、前端解析函数。
 - 集成：单 Agent 端到端、并行研究部分失败、LangGraph 成功/澄清/评审失败重规划/重规划上限/事件序列、确认/拒绝/连续拒绝、SQLite Checkpoint 跨重启恢复、API 全端点与错误格式、SSE 回放与 `after_id`、持久化与重启检索、eval runner。
 - E2E：完整请求 → 校验 → 持久化 → 检索；评审反馈触发重规划；重规划上限带未解决问题收尾。
@@ -176,7 +200,8 @@ uv run python -m eval.runner
 |---|---|---|
 | `LLM_PROVIDER` | `mock` | `mock` 或 `openai`（OpenAI 兼容 API） |
 | `LLM_MODEL` / `LLM_API_BASE` / `LLM_API_KEY` | 空 | `openai` 模式需要 model 与 key；密钥只通过环境变量提供 |
-| `TOOL_PROVIDER` | `mock` | 当前仅实现 mock；真实 Provider 需实现 `TravelDataProvider` 并注册选择 |
+| `TOOL_PROVIDER` | `mock` | `mock`（离线演示/测试）或 `live`（真实开放数据源，见 [docs/LIVE.md](docs/LIVE.md)） |
+| `LIVE_USER_AGENT` / `LIVE_HTTP_TIMEOUT_SECONDS` | 见 LIVE.md / `25` | 真实模式请求公开服务的 User-Agent 与 HTTP 超时 |
 | `MAX_AGENT_STEPS` | `6` | 单个 Agent 执行最大步数 |
 | `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
 | `MAX_TASK_DURATION_SECONDS` | `90` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
@@ -202,7 +227,7 @@ app/
   orchestration/       # LangGraph state、nodes、routing、graph、runner、dependencies
   harness/             # AgentExecutor、ExecutionLoop、ToolRegistry、ToolExecutor、ContextManager、BudgetManager、Middleware
   tools/               # 研究工具注册（经 ToolExecutor 执行）
-  services/            # 确定性预算/校验/规划/需求、Provider 适配器、Mock 数据、TripService
+  services/            # 确定性预算/校验/规划/需求、Mock/Live Provider 适配器、TripService
   storage/             # SQLite 仓储、LangGraph Checkpointer 工厂
   observability/       # EventBus 与事件 sink
 frontend/              # Streamlit UI 与 HTTP 客户端
@@ -220,13 +245,15 @@ docs/                  # 架构、API、Harness、可靠性、评估、演示与
 - [可靠性与 Human-in-the-loop](docs/RELIABILITY.md)
 - [评估说明与结果](docs/EVALUATION.md)
 - [演示指南](docs/DEMO.md)
+- [真实模式（Live LLM + 真实开放数据）](docs/LIVE.md)
 - [里程碑进度与验证记录](docs/PROGRESS.md)
 - [开发规格](docs/DEVELOPMENT_SPEC.md)
 
 ## 11. 已知限制
 
-- 仅实现 Mock 旅行数据 Provider；真实 Provider 适配器接口已定义但未接入，不提供真实 API 的时延/配额/覆盖保证。
-- 默认 Mock LLM 是确定性演示实现；真实 LLM 质量未经自动评估。`openai` 模式需要自行配置兼容端点与密钥。
+- 真实数据源为公开众包/开放服务（OSM、Open-Meteo、OSRM、Wikipedia），存在覆盖不全、价格/评分/时长缺失、限流与延迟；不提供 SLA。详见 [docs/LIVE.md](docs/LIVE.md)。
+- 真实模式不做汇率换算、本地交通费用估算和 `transit` 路线；预算/费用只能基于数据中已知的价格。
+- 默认 Mock LLM 是确定性演示实现；真实 LLM（OpenAI 兼容）质量未经自动评估，需自行配置端点与密钥；真实模式需要支持 tool calling 的模型。
 - `POST /api/trips`、`PATCH`、`resume` 为同步执行到完成/暂停，无后台任务队列；SSE 对已有 trip 主要用于事件回放，`follow=true` 可跟踪并发运行。
 - EventBus 与 SQLite 仓储面向单进程演示；多实例部署、跨进程事件与并发写扩展不在当前范围。
 - 仅存储已完成的最终计划版本；待确认或被拒绝的中间计划不写入版本历史（保留在接口响应/工作流线程中）。

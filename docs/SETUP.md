@@ -5,6 +5,7 @@
 - Python 3.11+（仓库固定 `.python-version` 为 3.12）
 - [uv](https://docs.astral.sh/uv/)
 - 无需任何付费 API Key（默认 Mock 模式）
+- 真实模式（可选）：需要网络、OpenAI 兼容 LLM（支持 tool calling）及 API Key；旅行数据使用无需 Key 的公开开放数据
 
 ## 安装
 
@@ -17,9 +18,29 @@ uv sync
 复制 `.env.example` 为 `.env` 并按需修改。默认值即可离线运行：
 
 - `LLM_PROVIDER=mock`：确定性 Mock LLM；`openai` 需要 `LLM_MODEL` 与 `LLM_API_KEY`（或 `OPENAI_API_KEY`）。
-- `TOOL_PROVIDER=mock`：当前唯一实现的旅行数据提供方（合成 Mock 数据）。
+- `TOOL_PROVIDER=mock`：合成 Mock 数据；`TOOL_PROVIDER=live`：真实公开数据（OpenStreetMap/Open-Meteo/OSRM/Wikipedia），需要网络，详细配置与限制见 [LIVE.md](LIVE.md)。
+- 真实模式建议同时设置 `LIVE_USER_AGENT`（Wikimedia 要求含联系 URL/邮箱）、`TOOL_TIMEOUT_SECONDS=45`、`TOOL_MAX_RETRIES=2`、`TOOL_RETRY_BACKOFF_SECONDS=1.0`、`MAX_TASK_DURATION_SECONDS=360`。
 - 执行限制：`MAX_AGENT_STEPS`、`MAX_TOOL_CALLS`、`MAX_TASK_DURATION_SECONDS`、`MAX_REPLANNING_ATTEMPTS`、`TOOL_TIMEOUT_SECONDS`、`TOOL_MAX_RETRIES`。
 - `DATABASE_PATH`、`CHECKPOINT_BACKEND`（`memory`/`sqlite`）、`CHECKPOINT_PATH`、`REQUIRE_CONFIRMATION`、`MAX_CONTEXT_CHARS`。
+
+### 真实模式（可选）
+
+```dotenv
+LLM_PROVIDER=openai
+LLM_MODEL=你的模型名
+LLM_API_BASE=https://你的兼容接口/v1
+LLM_API_KEY=你的密钥
+TOOL_PROVIDER=live
+TOOL_TIMEOUT_SECONDS=45
+TOOL_MAX_RETRIES=2
+TOOL_RETRY_BACKOFF_SECONDS=1.0
+MAX_TASK_DURATION_SECONDS=360
+```
+
+- 不需要数据服务 API Key；数据来自 OSM Nominatim/Overpass、Open-Meteo、routing.openstreetmap.de、Wikipedia。
+- 真实模式响应较慢（公开服务 + 真实 LLM；整趟规划可能需要数分钟），并可能因限流/超时而部分降级；数据来源、价格/币种规则和限制见 [LIVE.md](LIVE.md)。
+- 外币行程请使用当地币种（如日本用 `JPY`）；系统不做静默汇率换算。
+- 公共部署请把 `LIVE_USER_AGENT` 改为真实可联系 URL/邮箱。
 
 ## 本地 CLI（M1）
 
@@ -39,10 +60,10 @@ uv run python -m app.cli demo --confirm --interactive
 ## 测试
 
 ```bash
-uv run pytest -q
+uv run pytest
 ```
 
-测试全部使用 Mock LLM 与 Mock Provider，不访问网络、不需要 API Key。
+测试使用 Mock LLM 与 Mock Provider，并对 Live Provider 使用 `httpx.MockTransport`；不访问真实网络、不需要 API Key。
 
 ## FastAPI 后端（M5）
 
@@ -65,7 +86,7 @@ uv run streamlit run frontend/app.py
 
 - UI：<http://localhost:8501>；页面顶部/侧边栏可修改 API 地址（环境变量 `TRIPMATE_API_URL`，默认 `http://127.0.0.1:8000`）。
 - 支持：填写需求、等待澄清时补充信息、确认/拒绝计划、每日行程/费用/审核/来源/执行轨迹/事件回放/版本查看、修改预算/人数/节奏/反馈并重新规划。
-- 页面明确标注 Mock 数据与模型估算；不要把演示数据当作实时已核验信息。
+- 页面标注每条数据的数据来源；Mock/开放数据与模型估算（如适用）不要当作已核验的官方信息。
 
 ## Docker Compose（M5）
 
