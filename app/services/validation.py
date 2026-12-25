@@ -185,13 +185,60 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
     total_limit = PACE_MAX_TOTAL_ITEMS.get(req.travel_pace.value, 7)
     seen_attractions: dict[str, date] = {}
 
+    from app.services.cities import city_matches
     for day in plan.daily_itineraries:
+        if not any(city_matches(day.city, destination) for destination in req.destinations):
+            issues.append(
+                _issue(
+                    IssueSeverity.ERROR,
+                    IssueCategory.DATA_QUALITY,
+                    f"Day {day.date.isoformat()} is assigned to '{day.city}', which is not one of the requested destinations.",
+                    affected_date=day.date,
+                    suggested_fix="Use one of the requested destinations or correct the day city.",
+                )
+            )
         issues.extend(_validate_day(day, req, major_limit, total_limit))
+        seen_day_places: set[str] = set()
         prev_item: ItineraryItem | None = None
         prev_end: int | None = None
         ordered = sorted(day.items, key=lambda item: (_minutes(item.start_time), _minutes(item.end_time)))
         for item in ordered:
             label = f"{day.date.isoformat()} {item.place.name}"
+            if not city_matches(day.city, item.place.city):
+                issues.append(
+                    _issue(
+                        IssueSeverity.ERROR,
+                        IssueCategory.DATA_QUALITY,
+                        f"'{item.place.name}' belongs to '{item.place.city}' but is scheduled on a '{day.city}' day.",
+                        affected_date=day.date,
+                        affected_item=item.place.name,
+                        suggested_fix="Move the place to a day in its actual city or replace it with a candidate from the day's city.",
+                    )
+                )
+            if item.place.place_id in seen_day_places:
+                issues.append(
+                    _issue(
+                        IssueSeverity.WARNING,
+                        IssueCategory.PREFERENCE,
+                        f"Place '{item.place.name}' is scheduled more than once on {day.date.isoformat()}.",
+                        affected_date=day.date,
+                        affected_item=item.place.name,
+                        suggested_fix="Use a different researched place unless the repeated visit is intentional.",
+                    )
+                )
+            else:
+                seen_day_places.add(item.place.place_id)
+            if item.place.place_id not in item.source_refs:
+                issues.append(
+                    _issue(
+                        IssueSeverity.WARNING,
+                        IssueCategory.DATA_QUALITY,
+                        f"Source reference for '{item.place.name}' is missing from the itinerary item.",
+                        affected_date=day.date,
+                        affected_item=item.place.name,
+                        suggested_fix="Attach the place provider identifier to source_refs.",
+                    )
+                )
             if item.date != day.date:
                 issues.append(
                     _issue(
