@@ -290,3 +290,20 @@ async def test_unavailable_semantic_review_never_marks_plan_as_passed(core, suit
     plan = TravelPlan.model_validate(state["plan"])
     assert plan.review_status.value == "unresolved_issues"
     assert state["final_response"]["unresolved_errors"] >= 1
+
+
+async def test_missing_review_result_cannot_finalize_as_passed(core, suite):
+    deps = build_workflow_dependencies(core, suite)
+    state = await invoke(deps, structured_state())
+    state.pop("combined_review", None)
+
+    from app.orchestration.nodes import WorkflowNodes
+
+    patch = await WorkflowNodes(deps).finalize_with_warnings(state)
+    review = ReviewResult.model_validate(patch["combined_review"])
+    plan = TravelPlan.model_validate(patch["plan"])
+
+    assert review.passed is False
+    assert any(issue.severity is IssueSeverity.ERROR for issue in review.issues)
+    assert plan.review_status.value == "unresolved_issues"
+    assert "审核结果缺失" in review.issues[0].description
