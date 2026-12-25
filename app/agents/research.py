@@ -69,7 +69,7 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
         for place in branch.places:
             identities = {("id", place.place_id, "", "")}
             if place.address:
-                normalize = lambda value: re.sub(r"\\W+", "", value.casefold())
+                normalize = lambda value: re.sub(r"\W+", "", value.casefold())
                 identities.add((
                     "address",
                     canonical_city(place.city).casefold(),
