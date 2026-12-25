@@ -63,27 +63,22 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
     seen_info: set[tuple[str, str]] = set()
     seen_routes: set[tuple[str, str, str]] = set()
 
-    def place_identity(place: Place) -> tuple[str, str, str, str]:
-        # Provider IDs are primary. When two OSM objects describe the same
-        # named place at the same address, collapse the duplicate as well.
-        if place.address:
-            normalize = lambda value: re.sub(r"\\W+", "", value.casefold())
-            from app.services.cities import canonical_city
-            return (
-                "address",
-                canonical_city(place.city).casefold(),
-                normalize(place.name),
-                normalize(place.address),
-            )
-        return ("id", place.place_id, "", "")
-
+    from app.services.cities import canonical_city
     for branch in branches:
         warnings.extend(branch.warnings)
         for place in branch.places:
-            identity = place_identity(place)
-            if identity in seen_places:
+            identities = {("id", place.place_id, "", "")}
+            if place.address:
+                normalize = lambda value: re.sub(r"\\W+", "", value.casefold())
+                identities.add((
+                    "address",
+                    canonical_city(place.city).casefold(),
+                    normalize(place.name),
+                    normalize(place.address),
+                ))
+            if identities & seen_places:
                 continue
-            seen_places.add(identity)
+            seen_places.update(identities)
             if branch.branch == "restaurants" or place.category == "restaurant":
                 restaurants.append(place)
             else:
