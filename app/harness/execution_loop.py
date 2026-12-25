@@ -135,13 +135,13 @@ class ExecutionLoop:
             try:
                 return await asyncio.wait_for(model.ainvoke(messages), timeout=remaining)
             except (asyncio.TimeoutError, TimeoutError):
-                if budget.remaining_seconds() <= 0.001:
-                    raise BudgetExceededError(
-                        "duration",
-                        f"Task duration limit of {budget.budget.max_duration_seconds:g}s exceeded while calling the model.",
-                        limit=budget.budget.max_duration_seconds,
-                    )
-                last_exc = TimeoutError("model call timed out")
+                # wait_for's timeout is the remaining task budget, so a timeout here means
+                # the task duration limit was exhausted (there is no separate per-call timeout).
+                raise BudgetExceededError(
+                    "duration",
+                    f"Task duration limit of {budget.budget.max_duration_seconds:g}s exceeded while calling the model.",
+                    limit=budget.budget.max_duration_seconds,
+                )
             except BudgetExceededError:
                 raise
             except Exception as exc:

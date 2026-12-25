@@ -33,3 +33,34 @@ uv run pytest -q
 - 仅支持 Mock 数据提供方；真实景点/天气/路线 Provider 适配器接口已定义但未接入。
 - 自然语言解析器为确定性 Mock 实现，仅覆盖常见中英文表达；真实模式下由 LLM 提取。
 - 尚无 LangGraph 多 Agent 编排、Checkpoint/HITL、API、持久化与 UI（M2–M5 实现）。
+
+## M2 — Multi-Agent and LangGraph（已完成）
+
+实现内容：
+
+- `app/orchestration/state.py`：类型化 `TravelState`，JSON 可序列化；并行分支写入的列表字段使用 reducer。
+- `app/orchestration/routing.py`：纯函数条件路由（`route_after_parse`、`route_after_plan`、`route_after_review`），可独立单测。
+- `app/orchestration/nodes.py`：Supervisor 需求解析/澄清、三个 Research 分支、确定性合并、Planner、确定性校验、语义评审、修订反馈、成功收尾与带未解决问题收尾。
+- `app/orchestration/graph.py`：LangGraph `StateGraph`——`parse_requirements` → 澄清/失败/调研；`research_start` 扇出到 `research_attractions` / `research_restaurants` / `research_context` 三个并行节点，扇入 `merge_research`；`plan` → `deterministic_validate` → `semantic_review` → `finalize` 或 `revision_feedback`（有界）或 `finalize_with_warnings`。
+- `app/orchestration/dependencies.py`：Agent 依赖注入与事件发射接口；节点发出 `requirements_parsed`、`clarification_required`、`research_branch_completed`、`research_merged`、`plan_created`、`validation_completed`、`semantic_review_completed`、`replanning`、`plan_finalized`、`workflow_completed`/`workflow_failed` 等事件（SSE 使用）。
+- 有界重规划：默认最多 2 次修订（`MAX_REPLANNING_ATTEMPTS`）；达到上限后返回现有最佳计划并保留 `unresolved_issues`、问题列表和提示，绝不伪装通过。
+- 部分失败策略：任一研究分支工具失败/超时/异常时降级为警告并继续其余分支与规划；确定性校验新增“有日程但零活动”为错误，避免因上下文截断而接受空计划。
+- ContextManager 截断元数据移动到上下文顶层 `_context_truncated`，不再向 Pydantic 子模型注入额外字段；默认上下文预算提升到 60,000 字符。
+- CLI 默认使用 LangGraph 工作流（`--single` 可回退到 M1 单 Agent 流程）。
+- 测试：新增路由单测、工作流集成测试（成功路径、自然语言完整请求、澄清路径、确定性失败触发重规划、语义失败触发重规划、重规划上限不超限、并行研究部分失败降级、事件序列、状态可 JSON 序列化）。
+
+验证命令与结果（2026-12-25）：
+
+```bash
+uv run pytest
+uv run python -m app.cli demo
+```
+
+- `pytest`：87 passed in 0.97s（全部离线）。
+- `uv run python -m app.cli demo`：退出码 0，走完整 LangGraph 流程，输出 5 天行程与执行轨迹。
+
+当前已知限制（截至 M2）：
+
+- 尚未接入 Checkpointer / `interrupt`，澄清会结束本次运行并返回问题（M4 改为可恢复的中断/恢复）。
+- 语义审核为 Mock 规则实现；真实模式下由 LLM 结构化输出。
+- 尚无 FastAPI、SQLite 持久化与 UI（M5 实现）。

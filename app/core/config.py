@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     tool_max_retries: int = Field(default=1, ge=0, le=5)
     tool_retry_backoff_seconds: float = Field(default=0.05, ge=0, le=5)
-    max_context_chars: int = Field(default=24000, ge=2000, le=200000)
+    max_context_chars: int = Field(default=60000, ge=2000, le=200000)
 
     # Persistence
     database_path: str = "data/tripmate.db"

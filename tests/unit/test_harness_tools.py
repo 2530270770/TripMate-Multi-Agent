@@ -276,7 +276,7 @@ def test_context_manager_preserves_constraints_when_truncating(sample_request):
     payload = manager.build_payload()
     assert payload["original_constraints"] == sample_request.model_dump(mode="json")
     assert payload["task"] == {"instruction": "plan"}
-    assert payload["research"].get("_truncated") is True
+    assert payload.get("_context_truncated") and "research" in payload["_context_truncated"]
     assert len(payload["research"]["attractions"]) < 400
     assert "research" in manager.truncated_sections
     assert len(manager.to_prompt_text()) <= 5200  # small allowance for the INPUT_JSON prefix

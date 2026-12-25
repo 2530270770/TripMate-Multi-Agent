@@ -152,6 +152,16 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
                 suggested_fix="Generate at least one day of activities.",
             )
         )
+    total_items = sum(len(day.items) for day in plan.daily_itineraries)
+    if plan.daily_itineraries and total_items == 0:
+        issues.append(
+            _issue(
+                IssueSeverity.ERROR,
+                IssueCategory.DATA_QUALITY,
+                "The plan schedules no activities at all.",
+                suggested_fix="Add researched places to the itinerary or report that no candidates were found.",
+            )
+        )
     missing_dates: list[date] = []
     current = req.start_date
     from datetime import timedelta

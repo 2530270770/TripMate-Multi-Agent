@@ -1,0 +1,104 @@
+# TripMate 架构说明
+
+## 1. 分层与边界
+
+TripMate 由五层组成，依赖方向自上而下：
+
+1. **API / CLI / UI**（`app/main.py`、`app/cli.py`、`frontend/`）：接收请求、展示计划、提交确认/修改。
+2. **LangGraph 编排**（`app/orchestration/`）：`TravelState`、节点、条件边、并行分支、有界重规划、检查点（M4）和人工中断/恢复。
+3. **Agent 角色**（`app/agents/`）：Supervisor、Research、Planner、Reviewer。Agent 只处理职责内输入输出，通过结构化契约协作。
+4. **Agent Harness**（`app/harness/`）：单个 Agent 的执行治理——`AgentExecutor`/`ExecutionLoop`、`ToolRegistry`、`ToolExecutor`、`ContextManager`、`BudgetManager`、Middleware 与执行记录。
+5. **工具、服务与持久化**（`app/tools/`、`app/services/`、`app/storage/`）：`TravelDataProvider` 适配器、确定性预算/校验/规划服务、SQLite 仓储与 Checkpointer。
+
+核心原则：**LLM 负责语言与语义推理；代码负责算术、时间重叠、预算上限、重试/步数/时长限制、循环上限与持久化。**
+
+## 2. 工作流
+
+```mermaid
+flowchart TD
+    S[START] --> P[parse_requirements<br/>Supervisor]
+    P -->|需要补充信息| C[clarify / interrupt]
+    P -->|解析失败| W[finalize_with_warnings]
+    P -->|需求完整| RS[research_start]
+    RS --> RA[research_attractions]
+    RS --> RR[research_restaurants]
+    RS --> RC[research_context]
+    RA --> M[merge_research]
+    RR --> M
+    RC --> M
+    M --> PL[plan<br/>Planner]
+    PL -->|计划有效| DV[deterministic_validate]
+    PL -->|规划失败| W
+    DV --> SR[semantic_review<br/>Reviewer]
+    SR -->|通过| F[finalize]
+    SR -->|失败且 replan_count < max| RF[revision_feedback]
+    RF --> PL
+    SR -->|失败且重试耗尽| W
+    F --> E[END]
+    W --> E
+    C --> E
+```
+
+- `research_start` 通过静态边扇出到三个并行节点；三个分支都完成后才进入 `merge_research`（LangGraph superstep 屏障）。
+- 每个研究分支拥有自己的工具白名单、超时/重试/预算和 `ResearchBranchResult`；失败降级为 `ResearchBundle.warnings`，不会编造数据。
+- 初始计划版本为 1；每次成功生成新计划 `plan_version` 递增。重规划上限来自 `Settings.max_replanning_attempts`，由 `replanning_allowed()` 路由保证不会超限。
+- 经过上限后仍未解决的问题保留在 `TravelPlan.issues`、`review_status=unresolved_issues` 和 `final_response` 中，并写入警告。
+
+### 状态
+
+`TravelState` 只保存 JSON 可序列化的 dict/list：
+
+- 输入与需求：`session_id`、`user_request`、`structured_request`、`travel_request`、`draft`、`missing_fields`、`clarification_question`、`requirement_warnings`。
+- 调研：`research_branches`（并行 append reducer）、`research`（合并后的 `ResearchBundle`）。
+- 计划与评审：`plan`、`plan_version`、`plan_error`、`deterministic_review`、`semantic_review`、`combined_review`、`replan_count`、`feedback`。
+- 轨迹：`agent_records`、`tool_records`（append reducer）。
+- 结果：`status`、`error`、`final_response`。
+
+Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理基础 JSON 类型。
+
+## 3. Agent 角色
+
+| Agent | 输入 | 输出 | 说明 |
+|---|---|---|---|
+| Supervisor | 用户文本或结构化 `TravelRequest` | 校验后的 `TravelRequest` + 澄清问题 | 需求提取由 LLM（或 Mock 解析器）完成；完整性由确定性代码判定 |
+| Research | 已验证需求 + 分支任务 | `ResearchBranchResult`（Place/Weather/DestinationInfo/Route + 来源 + 警告） | 只能通过白名单工具调研；不编造事实 |
+| Planner | 需求、`ResearchBundle`、上一版计划、评审反馈 | `PlanDraft` → 组装后的 `TravelPlan` | LLM 只选地点与时间；费用、来源、总额由代码计算 |
+| Reviewer | 计划、需求 | 确定性 `ReviewResult` + 语义 `ReviewResult` | 确定性规则与 LLM 语义审核互补，合并后驱动路由 |
+
+## 4. Agent Harness
+
+- **ToolRegistry**：工具注册/查询/元数据 schema、可用性、Agent 级白名单、重复注册拒绝。`to_langchain_tools` 只暴露授权工具的 schema，不执行工具。
+- **ToolExecutor**：解析 → 权限 → 参数校验 → 调用预算 → 超时执行 → 结果归一化 → 记录 → 仅对暂时性错误（超时、`TransientProviderError`）有限重试；参数/权限/未知工具不重试也不执行。
+- **ExecutionLoop**：系统提示 + 有界上下文 → 模型调用 → 工具调用/最终输出检测 → 步数/工具调用/时长/Token 预算 → 结构化输出校验与有限修复 → 最终响应。
+- **ContextManager**：分节保存原始约束、任务、调研证据、当前计划、评审反馈、执行摘要。总长度受限时会先裁剪调研/计划/反馈并标记 `_context_truncated`；**原始约束与任务永不裁剪**。
+- **BudgetManager**：步数、工具调用数、任务时长、Token（仅在 provider 返回可靠 usage 时累计）与重规划计数支持。
+- **Middleware / 执行记录**：`LoggingMiddleware`（脱敏、默认不记录 payload）、`TraceMiddleware`；`AgentExecutionRecord` 和 `ToolExecutionResult` 进入状态与 API 轨迹。
+
+## 5. 工具与数据来源
+
+- `TravelDataProvider` 协议定义六类数据接口：景点、餐厅、地点详情、天气、路线、目的地信息。MockProvider 是当前唯一适配器。
+- 每个 `Place`/`WeatherInfo`/`DestinationInfo`/`RouteEstimate` 都必须带 `source_name`、`retrieved_at`、`data_origin`（`provider|mock|model_estimate|unknown`）；未知字段保持 `None`。
+- 当前所有 Mock 目录数据标注 `data_origin=mock`；本地交通费用与部分时长是 `model_estimate`（固定估算表，仅 CNY），不会与其它币种静默混合。
+- 计划输出与 UI 明确提示 Mock/估算数据，不把演示数据描述为实时或已核验信息。
+
+## 6. 确定性服务
+
+- `services/budget.py`：按项目重算分类费用、每日费用、总额、预算上限（按预算口径乘人数）与剩余预算。
+- `services/validation.py`：日期范围、时间顺序、重叠、每日节奏、旅行交通间隔、开放时间（证据缺失时只给警告）、必填字段、币种一致性、预算上限、存储总额一致性、重复景点、空日程等规则。
+- `services/planning.py`：确定性草稿组装（Mock 规划器）与最终 `TravelPlan` 组装（按人数计算活动费用、估算本地交通、收集来源与警告）；评审收尾与摘要。
+- `services/requirements.py`：草稿字段合并、必填字段判定、结构化更新合并（保留未修改的原始约束）。
+
+## 7. 测试策略
+
+- 单元测试：模型校验、预算/校验规则、解析器、Provider 归一化、工具注册/执行（权限、参数、超时、重试、预算）、ContextManager 约束保留、ExecutionLoop 限制与结构化修复、确定性路由、规划组装。
+- 集成测试：单 Agent 端到端、并行研究部分失败、LangGraph 成功路径、澄清、确定性/语义失败触发重规划、重规划上限、事件序列、状态可序列化。
+- 全部离线：Mock LLM + Mock Provider；真实 LLM/Provider 仅通过环境变量配置。
+
+## 8. 里程碑演进
+
+- M1：基础契约、Mock 生态、单 Agent MVP、Harness 基础。
+- M2：LangGraph 多 Agent、并行调研、双层审核、有界重规划。
+- M3：补齐 Harness 治理与测试（在已有骨架上完善/文档化）。
+- M4：Checkpointer、interrupt/resume、用户确认/修改与约束保留。
+- M5：FastAPI、SQLite 仓储、SSE、Streamlit UI、Docker 可复现启动。
+- M6：评估数据集/运行器/报告、完整文档与最终回归。

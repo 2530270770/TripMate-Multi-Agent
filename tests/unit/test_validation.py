@@ -190,6 +190,16 @@ def test_empty_plan_is_error(sample_request):
     assert any("no daily itineraries" in issue.description for issue in result.errors)
 
 
+def test_plan_with_days_but_no_items_is_error(sample_request):
+    plan = make_plan(
+        sample_request,
+        [(date(2026, 5, 1), "Osaka", []), (date(2026, 5, 2), "Osaka", [])],
+    )
+    result = validate_plan(plan)
+    assert not result.passed
+    assert any("schedules no activities" in issue.description for issue in result.errors)
+
+
 def test_opening_hours_parser():
     assert parse_opening_hours("09:00-17:00") == (540, 1020)
     assert parse_opening_hours("09:00 - 17:30") == (540, 1050)

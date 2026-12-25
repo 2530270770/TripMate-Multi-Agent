@@ -125,16 +125,11 @@ class ContextManager:
             if _halve_list_in(research, key):
                 changed = True
         if changed:
-            research["_truncated"] = True
             self._mark("research")
             return True
-        if research.get("_omitted") is not True:
-            research.clear()
-            research["_truncated"] = True
-            research["_omitted"] = True
-            self._mark("research")
-            return True
-        return False
+        payload["research"] = {}
+        self._mark("research")
+        return True
 
     def _shrink_plan(self, payload: dict[str, Any]) -> bool:
         plan = payload.get("current_plan")
@@ -148,29 +143,32 @@ class ContextManager:
                     changed = True
             if not changed:
                 plan["daily_itineraries"] = days[: len(days) // 2]
-                changed = len(plan.get("daily_itineraries") or []) < len(days) if False else True
+                changed = True
         elif isinstance(plan.get("provenance"), list) and plan["provenance"]:
             plan["provenance"] = plan["provenance"][: len(plan["provenance"]) // 2]
             changed = True
-        elif not plan.get("_truncated"):
-            plan.clear()
-            plan["_truncated"] = True
-            return True
         if changed:
-            plan["_truncated"] = True
             self._mark("current_plan")
-        return changed
+            return True
+        payload["current_plan"] = {}
+        self._mark("current_plan")
+        return True
 
     def _mark(self, section: str) -> None:
         if section not in self.truncated_sections:
             self.truncated_sections.append(section)
+
+    def _finalize(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.truncated_sections:
+            payload["_context_truncated"] = list(self.truncated_sections)
+        return payload
 
     def build_payload(self) -> dict[str, Any]:
         """Return a JSON-serializable payload; constraints/task stay intact even past the limit."""
         payload = self.context.model_dump(mode="json")
         self.truncated_sections = []
         if _json_size(payload) <= self.max_chars:
-            return payload
+            return self._finalize(payload)
 
         if payload.get("extra"):
             payload["extra"] = {}
@@ -178,17 +176,17 @@ class ContextManager:
         if payload.get("execution_summary"):
             payload["execution_summary"] = payload["execution_summary"][-2:]
             if _json_size(payload) <= self.max_chars:
-                return payload
+                return self._finalize(payload)
 
         while _json_size(payload) > self.max_chars and self._shrink_research(payload):
             pass
         if _json_size(payload) <= self.max_chars:
-            return payload
+            return self._finalize(payload)
 
         while _json_size(payload) > self.max_chars and self._shrink_plan(payload):
             pass
         if _json_size(payload) <= self.max_chars:
-            return payload
+            return self._finalize(payload)
 
         if payload.get("reviewer_feedback"):
             while len(payload["reviewer_feedback"]) > 1 and _json_size(payload) > self.max_chars:
@@ -197,7 +195,7 @@ class ContextManager:
         if payload.get("execution_summary"):
             payload["execution_summary"] = []
             self._mark("execution_summary")
-        return payload
+        return self._finalize(payload)
 
     def to_prompt_text(self) -> str:
         return dump_input_payload(self.build_payload())

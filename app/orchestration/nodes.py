@@ -1,0 +1,495 @@
+"""LangGraph node implementations: parse, parallel research, plan, review, bounded replanning."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from uuid import uuid4
+
+from pydantic import ValidationError
+
+from app.agents.research import ResearchBranchResult, merge_research_branches
+from app.models.itinerary import TravelPlan
+from app.models.review import (
+    IssueCategory,
+    IssueSeverity,
+    ReviewIssue,
+    ReviewResult,
+    combine_reviews,
+)
+from app.models.travel import ResearchBundle, TravelRequest
+from app.orchestration.dependencies import WorkflowDependencies
+from app.orchestration.state import TravelState
+from app.services.planning import finalize_plan, summarize_plan
+
+logger = logging.getLogger("tripmate.workflow")
+
+
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(item for item in items if item))
+
+
+class WorkflowNodes:
+    def __init__(self, deps: WorkflowDependencies) -> None:
+        self.deps = deps
+
+    # ------------------------------------------------------------------ helpers
+    def _emit(
+        self,
+        state: TravelState,
+        event_type: str,
+        message: str,
+        data: dict[str, Any] | None = None,
+        agent: str | None = None,
+    ) -> None:
+        self.deps.emit(
+            trip_id=state.get("session_id") or "",
+            type=event_type,
+            message=message,
+            data=data,
+            agent=agent,
+        )
+
+    @staticmethod
+    def _apply_requirement_warnings(plan: TravelPlan, state: TravelState) -> None:
+        for warning in state.get("requirement_warnings") or []:
+            if warning not in plan.warnings:
+                plan.warnings.append(warning)
+
+    # ------------------------------------------------------------------ requirements
+    async def parse_requirements(self, state: TravelState) -> dict[str, Any]:
+        session_id = state.get("session_id") or uuid4().hex
+        structured = state.get("structured_request")
+        request: TravelRequest | None = None
+        if isinstance(structured, dict):
+            try:
+                request = TravelRequest.model_validate(structured)
+            except ValidationError as exc:
+                message = f"结构化的旅行需求无效：{exc.errors()[0].get('msg', 'invalid') if exc.errors() else 'invalid'}"
+                self._emit(state, "workflow_failed", "Structured request validation failed", {"error": message})
+                return {
+                    "status": "running",
+                    "error": message,
+                    "clarification_question": None,
+                    "missing_fields": [],
+                }
+        try:
+            parsed = await self.deps.supervisor.parse_structured_or_text(
+                request=request,
+                text=state.get("user_request"),
+                run_id=f"{session_id}:supervisor:parse:{uuid4().hex[:6]}",
+            )
+        except Exception as exc:  # keep workflow state machine alive with an explicit error
+            logger.exception("requirement parsing failed")
+            message = f"需求解析过程异常（{type(exc).__name__}）。"
+            return {
+                "status": "running",
+                "error": message,
+                "clarification_question": None,
+                "missing_fields": [],
+            }
+        records = [record.model_dump(mode="json") for record in parsed.records]
+        patch: dict[str, Any] = {
+            "status": "running",
+            "error": None,
+            "travel_request": None,
+            "draft": parsed.draft.model_dump(mode="json") if parsed.draft is not None else None,
+            "missing_fields": list(parsed.check.missing_fields),
+            "clarification_question": parsed.check.question,
+            "requirement_warnings": list(parsed.check.warnings),
+            "agent_records": records,
+        }
+        if not parsed.ok:
+            patch["error"] = parsed.error or "需求解析失败。"
+            self._emit(state, "workflow_failed", "Requirement parsing failed", {"error": patch["error"]}, "supervisor")
+        elif parsed.check.request is not None:
+            patch["travel_request"] = parsed.check.request.model_dump(mode="json")
+            self._emit(
+                state,
+                "requirements_parsed",
+                "Travel requirements validated",
+                {"destinations": parsed.check.request.destinations, "duration_days": parsed.check.request.duration_days},
+                "supervisor",
+            )
+        else:
+            self._emit(
+                state,
+                "clarification_required",
+                "Missing required travel information",
+                {"missing_fields": patch["missing_fields"]},
+                "supervisor",
+            )
+        return patch
+
+    async def clarify(self, state: TravelState) -> dict[str, Any]:
+        question = state.get("clarification_question") or "请补充缺少的旅行信息。"
+        missing_fields = list(state.get("missing_fields") or [])
+        pending = {
+            "type": "clarification",
+            "question": question,
+            "missing_fields": missing_fields,
+        }
+        self._emit(
+            state,
+            "clarification_required",
+            question,
+            {"missing_fields": missing_fields, "pending_input": pending},
+            "supervisor",
+        )
+        # M2 behaviour: terminate the run and expose the question. M4 replaces this
+        # with a LangGraph interrupt/resume flow using the same pending payload.
+        return {
+            "status": "awaiting_clarification",
+            "final_response": {
+                "status": "awaiting_clarification",
+                "question": question,
+                "missing_fields": missing_fields,
+                "pending_input": pending,
+            },
+        }
+
+    # ------------------------------------------------------------------ research
+    async def research_start(self, state: TravelState) -> dict[str, Any]:
+        return {}
+
+    async def _research_branch(self, state: TravelState, branch: str) -> dict[str, Any]:
+        session_id = state.get("session_id") or "trip"
+        request_data = state.get("travel_request")
+        if not request_data:
+            fallback = ResearchBranchResult(
+                branch=branch,
+                ok=False,
+                warnings=[f"缺少已验证的旅行需求，跳过 {branch} 调研分支。"],
+                error="missing_request",
+            )
+            return {"research_branches": [fallback.model_dump(mode="json")]}
+        try:
+            request = TravelRequest.model_validate(request_data)
+            result = await self.deps.research.gather(
+                branch=branch,
+                request=request,
+                run_id=f"{session_id}:research:{branch}:{uuid4().hex[:6]}",
+            )
+        except Exception as exc:
+            logger.exception("research branch %s failed", branch)
+            result = ResearchBranchResult(
+                branch=branch,
+                ok=False,
+                warnings=[f"{branch} 调研分支异常（{type(exc).__name__}），已跳过该分支。"],
+                error=type(exc).__name__,
+            )
+        self._emit(
+            state,
+            "research_branch_completed",
+            f"Research branch '{branch}' completed",
+            {
+                "branch": branch,
+                "ok": result.ok,
+                "places": len(result.places),
+                "weather": len(result.weather),
+                "destination_info": len(result.destination_info),
+                "warnings": len(result.warnings),
+            },
+            "research",
+        )
+        return {"research_branches": [result.model_dump(mode="json")]}
+
+    async def research_attractions(self, state: TravelState) -> dict[str, Any]:
+        return await self._research_branch(state, "attractions")
+
+    async def research_restaurants(self, state: TravelState) -> dict[str, Any]:
+        return await self._research_branch(state, "restaurants")
+
+    async def research_context(self, state: TravelState) -> dict[str, Any]:
+        return await self._research_branch(state, "context")
+
+    async def merge_research(self, state: TravelState) -> dict[str, Any]:
+        branches = [
+            ResearchBranchResult.model_validate(item) for item in state.get("research_branches") or []
+        ]
+        bundle = merge_research_branches(branches)
+        records = [record.model_dump(mode="json") for branch in branches for record in branch.agent_records]
+        tools = [tool.model_dump(mode="json") for branch in branches for tool in branch.tool_records]
+        self._emit(
+            state,
+            "research_merged",
+            "Research results merged",
+            {
+                "attractions": len(bundle.attractions),
+                "restaurants": len(bundle.restaurants),
+                "weather": len(bundle.weather),
+                "destination_info": len(bundle.destination_info),
+                "warnings": len(bundle.warnings),
+                "branches": len(branches),
+            },
+            "research",
+        )
+        return {
+            "research": bundle.model_dump(mode="json"),
+            "agent_records": records,
+            "tool_records": tools,
+        }
+
+    # ------------------------------------------------------------------ planning
+    async def plan(self, state: TravelState) -> dict[str, Any]:
+        session_id = state.get("session_id") or "trip"
+        try:
+            request = TravelRequest.model_validate(state.get("travel_request") or {})
+            research = ResearchBundle.model_validate(state.get("research") or {})
+            feedback = [ReviewIssue.model_validate(item) for item in state.get("feedback") or []]
+            previous = TravelPlan.model_validate(state["plan"]) if state.get("plan") else None
+        except ValidationError as exc:
+            message = f"规划输入无效（{type(exc).__name__}）。"
+            return {"plan_error": message, "status": "running"}
+        new_version = max(1, int(state.get("plan_version") or 0) + 1)
+        try:
+            result = await self.deps.planner.plan(
+                request=request,
+                research=research,
+                feedback=feedback,
+                previous_plan=previous,
+                plan_version=new_version,
+                run_id=f"{session_id}:planner:{new_version}:{uuid4().hex[:6]}",
+            )
+        except Exception as exc:
+            logger.exception("planner node failed")
+            return {
+                "plan_error": f"行程生成过程异常（{type(exc).__name__}）。",
+                "status": "running",
+            }
+        records = [result.record.model_dump(mode="json")]
+        if result.ok and result.plan is not None:
+            self._emit(
+                state,
+                "plan_created",
+                f"Plan version {new_version} created",
+                {"plan_version": new_version, "replan_count": int(state.get("replan_count") or 0)},
+                "planner",
+            )
+            return {
+                "plan": result.plan.model_dump(mode="json"),
+                "plan_version": new_version,
+                "plan_error": None,
+                "agent_records": records,
+                "status": "running",
+            }
+        error = result.error or "行程生成失败。"
+        self._emit(state, "plan_failed", "Planner failed to produce a valid plan", {"error": error}, "planner")
+        # Keep the best available previous plan, but surface the failed attempt.
+        return {
+            "plan": state.get("plan"),
+            "plan_error": error,
+            "agent_records": records,
+            "status": "running",
+        }
+
+    # ------------------------------------------------------------------ review
+    async def deterministic_validate(self, state: TravelState) -> dict[str, Any]:
+        plan = TravelPlan.model_validate(state["plan"])
+        request = TravelRequest.model_validate(state["travel_request"])
+        review = self.deps.reviewer.deterministic_review(plan, request)
+        self._emit(
+            state,
+            "validation_completed",
+            "Deterministic validation completed",
+            {
+                "passed": review.passed,
+                "errors": len(review.errors),
+                "warnings": len(review.warnings),
+                "plan_version": plan.plan_version,
+            },
+        )
+        return {"deterministic_review": review.model_dump(mode="json")}
+
+    async def semantic_review(self, state: TravelState) -> dict[str, Any]:
+        session_id = state.get("session_id") or "trip"
+        plan = TravelPlan.model_validate(state["plan"])
+        request = TravelRequest.model_validate(state["travel_request"])
+        deterministic = ReviewResult.model_validate(state.get("deterministic_review") or {})
+        record_dump: list[dict[str, Any]] = []
+        try:
+            semantic = await self.deps.reviewer.review(
+                request=request,
+                plan=plan,
+                deterministic_review=deterministic,
+                run_id=f"{session_id}:reviewer:{plan.plan_version}:{uuid4().hex[:6]}",
+            )
+            semantic_review = semantic.review
+            record_dump.append(semantic.record.model_dump(mode="json"))
+        except Exception as exc:
+            logger.exception("semantic reviewer node failed")
+            semantic_review = ReviewResult(
+                passed=True,
+                issues=[
+                    ReviewIssue(
+                        severity=IssueSeverity.WARNING,
+                        category=IssueCategory.OTHER,
+                        description=f"语义审核过程异常（{type(exc).__name__}），仅依据确定性校验结果。",
+                        suggested_fix="可重新运行规划或检查模型配置。",
+                    )
+                ],
+                summary="Semantic review raised an exception; deterministic review still applies.",
+                reviewer="semantic",
+            )
+        combined = combine_reviews([deterministic, semantic_review])
+        self._emit(
+            state,
+            "semantic_review_completed",
+            "Semantic review completed",
+            {
+                "passed": semantic_review.passed,
+                "issues": len(semantic_review.issues),
+                "combined_passed": combined.passed,
+            },
+            "reviewer",
+        )
+        return {
+            "semantic_review": semantic_review.model_dump(mode="json"),
+            "combined_review": combined.model_dump(mode="json"),
+            "agent_records": record_dump,
+        }
+
+    async def revision_feedback(self, state: TravelState) -> dict[str, Any]:
+        combined = ReviewResult.model_validate(state.get("combined_review") or {})
+        ordered = sorted(
+            combined.issues,
+            key=lambda issue: 0
+            if issue.severity is IssueSeverity.ERROR
+            else 1
+            if issue.severity is IssueSeverity.WARNING
+            else 2,
+        )
+        feedback = [
+            issue.model_dump(mode="json") for issue in ordered if issue.severity is not IssueSeverity.INFO
+        ][:12]
+        attempts = int(state.get("replan_count") or 0) + 1
+        self._emit(
+            state,
+            "replanning",
+            f"Replanning attempt {attempts}",
+            {"attempt": attempts, "issues": len(feedback)},
+            "supervisor",
+        )
+        return {
+            "feedback": feedback,
+            "replan_count": attempts,
+            "plan_error": None,
+            "status": "running",
+        }
+
+    # ------------------------------------------------------------------ finalize
+    def _completed_patch(
+        self, state: TravelState, plan: TravelPlan, review: ReviewResult, *, error: str | None = None
+    ) -> dict[str, Any]:
+        return {
+            "plan": plan.model_dump(mode="json"),
+            "combined_review": review.model_dump(mode="json"),
+            "status": "completed",
+            "error": error,
+            "final_response": {
+                "status": "completed",
+                "summary": summarize_plan(plan),
+                "plan_version": plan.plan_version,
+                "replan_attempts": int(state.get("replan_count") or 0),
+                "review_status": plan.review_status.value,
+                "warnings": list(plan.warnings),
+                "unresolved_errors": len(review.errors),
+            },
+        }
+
+    async def finalize(self, state: TravelState) -> dict[str, Any]:
+        plan = TravelPlan.model_validate(state["plan"])
+        review = ReviewResult.model_validate(state.get("combined_review") or {})
+        self._apply_requirement_warnings(plan, state)
+        final_plan = finalize_plan(plan, review)
+        patch = self._completed_patch(state, final_plan, review)
+        self._emit(
+            state,
+            "plan_finalized",
+            "Plan finalized",
+            {
+                "plan_version": final_plan.plan_version,
+                "review_status": final_plan.review_status.value,
+                "replan_attempts": int(state.get("replan_count") or 0),
+            },
+            "supervisor",
+        )
+        self._emit(state, "workflow_completed", "Workflow completed", {"status": "completed"}, "supervisor")
+        return patch
+
+    async def finalize_with_warnings(self, state: TravelState) -> dict[str, Any]:
+        error = state.get("plan_error") or state.get("error")
+        plan_data = state.get("plan")
+        plan = TravelPlan.model_validate(plan_data) if plan_data else None
+        review_data = state.get("combined_review")
+        if review_data:
+            review = ReviewResult.model_validate(review_data)
+        else:
+            review = ReviewResult(
+                passed=not error,
+                issues=[],
+                summary="Workflow finished without a completed review.",
+                reviewer="workflow",
+            )
+        if error:
+            description = f"未能在重规划上限内完成计划：{error}" if state.get("plan") else error
+            if not any(issue.description == description for issue in review.issues):
+                review = ReviewResult(
+                    passed=False,
+                    issues=[
+                        *review.issues,
+                        ReviewIssue(
+                            severity=IssueSeverity.ERROR,
+                            category=IssueCategory.OTHER,
+                            description=description[:500],
+                            suggested_fix="检查模型/工具错误后重试，或补充需求信息后重新规划。",
+                        ),
+                    ],
+                    summary=review.summary or "Planning did not finish cleanly.",
+                    reviewer=review.reviewer,
+                    model=review.model,
+                    checked_at=review.checked_at,
+                )
+        if plan is None:
+            message = error or "没有可用的行程计划。"
+            self._emit(state, "workflow_failed", message, {"error": message}, "supervisor")
+            return {
+                "status": "failed",
+                "error": message,
+                "combined_review": review.model_dump(mode="json"),
+                "final_response": {
+                    "status": "failed",
+                    "error": message,
+                    "replan_attempts": int(state.get("replan_count") or 0),
+                    "issues": [issue.model_dump(mode="json") for issue in review.issues],
+                },
+            }
+        self._apply_requirement_warnings(plan, state)
+        attempts = int(state.get("replan_count") or 0)
+        final_plan = finalize_plan(
+            plan, review, unresolved_after_attempts=attempts if review.errors else None
+        )
+        patch = self._completed_patch(state, final_plan, review, error=error)
+        self._emit(
+            state,
+            "plan_finalized",
+            "Plan finalized with unresolved issues" if review.errors else "Plan finalized",
+            {
+                "plan_version": final_plan.plan_version,
+                "review_status": final_plan.review_status.value,
+                "unresolved_errors": len(review.errors),
+                "replan_attempts": attempts,
+            },
+            "supervisor",
+        )
+        self._emit(
+            state,
+            "workflow_completed",
+            "Workflow completed with warnings" if review.errors else "Workflow completed",
+            {"status": "completed", "unresolved_errors": len(review.errors)},
+            "supervisor",
+        )
+        return patch
+
+
+__all__ = ["WorkflowNodes"]

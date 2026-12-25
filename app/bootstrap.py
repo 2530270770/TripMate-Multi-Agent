@@ -19,6 +19,7 @@ from app.harness.middleware import LoggingMiddleware, MiddlewareChain
 from app.harness.tool_executor import ToolExecutor
 from app.harness.tool_registry import ToolRegistry
 from app.llm.factory import configure_langsmith, create_chat_model
+from app.orchestration.dependencies import EventSink, WorkflowDependencies
 from app.services.providers import TravelDataProvider, create_travel_provider
 from app.tools.research_tools import build_tool_registry
 
@@ -105,4 +106,28 @@ def build_agent_suite(core: CoreDependencies) -> AgentSuite:
         planner=planner,
         reviewer=reviewer,
         travel_agent=travel_agent,
+    )
+
+
+def build_workflow_dependencies(
+    core: CoreDependencies,
+    suite: AgentSuite,
+    *,
+    event_sink: EventSink | None = None,
+    hitl_enabled: bool = False,
+    require_confirmation: bool | None = None,
+    repository: Any | None = None,
+) -> WorkflowDependencies:
+    return WorkflowDependencies(
+        settings=core.settings,
+        supervisor=suite.supervisor,
+        research=suite.research,
+        planner=suite.planner,
+        reviewer=suite.reviewer,
+        event_sink=event_sink,
+        hitl_enabled=hitl_enabled,
+        require_confirmation=(
+            core.settings.require_confirmation if require_confirmation is None else require_confirmation
+        ),
+        repository=repository,
     )
