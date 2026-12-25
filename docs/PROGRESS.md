@@ -1,6 +1,6 @@
 # TripMate 里程碑进度
 
-## M7 — Post-M6 reliability hardening（进行中）
+## M7 — Post-M6 reliability hardening（已完成）
 
 本轮在不改变主工作流架构的前提下，补强事件流交付与自动化质量门禁：
 
@@ -10,6 +10,8 @@
 - 修正文档：旅行数据默认 live、LLM 默认 mock 两项配置彼此独立；明确目的地数量超过旅行天数时生成 best-effort 草稿，但最终审核仍将未覆盖目的地判为 ERROR。
 - 新增 SSE 游标/队列溢出测试。
 - 新增 GitHub Actions CI：Python 3.11/3.12 矩阵，锁文件安装依赖，执行 compileall 与离线 pytest；CI 显式使用 Mock Provider，不依赖外部旅行数据服务或 API Key。
+- Live Provider 增加可配置 TTL 缓存：成功/负向地理编码、地点详情、Overpass 搜索结果分别设置 TTL；空结果使用更短 TTL，避免数据源暂时缺失长期污染后续检索。
+- 增加缓存命中/未命中/过期/当前条目数诊断计数；新增 TTL 过期与负缓存回收测试。
 
 本轮代码已推送到 `fix/live-data-default`。GitHub Actions CI 已在 Python 3.11 与 3.12 两个环境完成：依赖安装、compileall 均通过，完整离线测试均为 **155 passed**。CI 显式只固定 `LLM_PROVIDER=mock`，不覆盖 `TOOL_PROVIDER` 默认值，因此默认 live 配置测试也会真实执行。验证命令：
 
@@ -248,3 +250,8 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
   - 说明：真实 LLM 调用较慢（本机单次规划/审核约 1–2 分钟，整趟数分钟）；首次 2 天验证因 CLI 在 Windows 重定向输出时 GBK 编码失败而退出，已通过 CLI UTF-8 配置修复后重跑上述 1 天请求成功。
 
 已知限制（真实模式）：见 [LIVE.md](LIVE.md) 与 README；真实公开数据不保证完整/实时，当前不支持汇率换算、本地交通费用估算和 `transit` 路线；真实 LLM 行为的确定性/质量不在自动 Mock 评估覆盖范围。
+
+
+## M8 — Live data freshness and cache observability（进行中）
+
+本阶段目标：避免长生命周期服务永久复用旧的开放数据结果，并让缓存行为可诊断。缓存只在 Provider 实例内生效，不引入 Redis/外部依赖；空结果采用短 TTL，避免暂时性无数据被长期缓存。
