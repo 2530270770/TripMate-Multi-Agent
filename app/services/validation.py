@@ -16,6 +16,7 @@ from app.models.itinerary import CostCategory, DailyItinerary, ItineraryItem, Tr
 from app.models.review import IssueCategory, IssueSeverity, ReviewIssue, ReviewResult
 from app.models.travel import TravelRequest
 from app.services.budget import recompute_plan_costs
+from app.services.cities import city_matches
 from app.services.pricing import PACE_MAX_MAJOR_ACTIVITIES, PACE_MAX_TOTAL_ITEMS
 
 _HOURS_RE = re.compile(r"(\d{1,2}):(\d{2})\s*[-–—~至]\s*(\d{1,2}):(\d{2})")
@@ -181,7 +182,6 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
             )
         )
 
-    from app.services.cities import city_matches
     scheduled_cities = {day.city for day in plan.daily_itineraries}
     missing_destinations = [
         destination
@@ -202,7 +202,6 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
     total_limit = PACE_MAX_TOTAL_ITEMS.get(req.travel_pace.value, 7)
     seen_attractions: dict[str, date] = {}
 
-    from app.services.cities import city_matches
     for day in plan.daily_itineraries:
         if not any(city_matches(day.city, destination) for destination in req.destinations):
             issues.append(
