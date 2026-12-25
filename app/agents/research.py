@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+
 from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.base import make_run_id
@@ -19,6 +20,7 @@ from app.models.travel import (
     TravelRequest,
     WeatherInfo,
 )
+from app.services.cities import canonical_city
 
 BRANCH_TOOLS: dict[str, tuple[str, ...]] = {
     "attractions": ("search_attractions", "get_place_details"),
@@ -50,6 +52,10 @@ def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(item for item in items if item))
 
 
+def _normalize_place_text(value: str) -> str:
+    return re.sub(r"\\W+", "", value.casefold())
+
+
 def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBundle:
     """Deterministic merge of parallel branch outputs; partial failures become warnings."""
     attractions: list[Place] = []
@@ -63,7 +69,6 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
     seen_info: set[tuple[str, str]] = set()
     seen_routes: set[tuple[str, str, str]] = set()
 
-    from app.services.cities import canonical_city
     for branch in branches:
         warnings.extend(branch.warnings)
         for place in branch.places:
@@ -73,8 +78,8 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
                 identities.add((
                     "address",
                     canonical_city(place.city).casefold(),
-                    normalize(place.name),
-                    normalize(place.address),
+                    _normalize_place_text(place.name),
+                    _normalize_place_text(place.address),
                 ))
             if identities & seen_places:
                 continue
