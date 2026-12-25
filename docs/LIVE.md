@@ -28,7 +28,7 @@ MAX_TASK_DURATION_SECONDS=360
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `LIVE_USER_AGENT` | `TripMate/0.6 (self-hosted open-data travel planner; https://github.com/2530270770/TripMate-Multi-Agent) httpx/0.28` | 请求公开服务的 User-Agent；Wikimedia 要求包含可联系 URL/邮箱。公开部署请改为真实联系信息 |
+| `LIVE_USER_AGENT` | `TripMate/0.6 (https://github.com/2530270770/TripMate-Multi-Agent) httpx/0.28` | 请求公开服务的 User-Agent；Wikimedia 要求包含可联系 URL/邮箱。公开部署请改为真实联系信息 |
 | `LIVE_HTTP_TIMEOUT_SECONDS` | `25` | 单次 HTTP 读超时（秒） |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | 目的地地理编码/范围查询 |
 | `NOMINATIM_MIN_INTERVAL_SECONDS` | `1.1` | Nominatim 最小请求间隔，遵守其使用政策 |
