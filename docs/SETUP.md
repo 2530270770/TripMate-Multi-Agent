@@ -4,8 +4,8 @@
 
 - Python 3.11+（仓库固定 `.python-version` 为 3.12）
 - [uv](https://docs.astral.sh/uv/)
-- 无需任何付费 API Key（默认 Mock 模式）
-- 真实模式（可选）：需要网络、OpenAI 兼容 LLM（支持 tool calling）及 API Key；旅行数据使用无需 Key 的公开开放数据
+- 旅行数据默认使用无需 Key 的真实开放数据，但需要网络
+- 默认 LLM 为离线 Mock，无需模型 API Key；配置真实 LLM 时需要支持 tool calling 的 OpenAI 兼容接口及 API Key
 
 ## 安装
 
@@ -15,15 +15,15 @@ uv sync
 
 ## 配置
 
-复制 `.env.example` 为 `.env` 并按需修改。默认值即可离线运行：
+复制 `.env.example` 为 `.env` 并按需修改。默认配置使用 Mock LLM + Live 旅行数据：
 
 - `LLM_PROVIDER=mock`：确定性 Mock LLM；`openai` 需要 `LLM_MODEL` 与 `LLM_API_KEY`（或 `OPENAI_API_KEY`）。
-- `TOOL_PROVIDER=mock`：合成 Mock 数据；`TOOL_PROVIDER=live`：真实公开数据（OpenStreetMap/Open-Meteo/OSRM/Wikipedia），需要网络，详细配置与限制见 [LIVE.md](LIVE.md)。
-- 真实模式建议同时设置 `LIVE_USER_AGENT`（Wikimedia 要求含联系 URL/邮箱）、`TOOL_TIMEOUT_SECONDS=45`、`TOOL_MAX_RETRIES=2`、`TOOL_RETRY_BACKOFF_SECONDS=1.0`、`MAX_TASK_DURATION_SECONDS=360`。
+- `TOOL_PROVIDER=live`（默认）：真实公开数据（OpenStreetMap/Open-Meteo/OSRM/Wikipedia），需要网络；`TOOL_PROVIDER=mock` 才使用合成 Mock 数据，适合离线演示与评估。详细配置与限制见 [LIVE.md](LIVE.md)。
+- Live 模式建议设置 `LIVE_USER_AGENT`（Wikimedia 要求含联系 URL/邮箱）、`TOOL_TIMEOUT_SECONDS=45`、`TOOL_MAX_RETRIES=2`、`TOOL_RETRY_BACKOFF_SECONDS=1.0`、`MAX_TASK_DURATION_SECONDS=360`。
 - 执行限制：`MAX_AGENT_STEPS`、`MAX_TOOL_CALLS`、`MAX_TASK_DURATION_SECONDS`、`MAX_REPLANNING_ATTEMPTS`、`TOOL_TIMEOUT_SECONDS`、`TOOL_MAX_RETRIES`。
 - `DATABASE_PATH`、`CHECKPOINT_BACKEND`（`memory`/`sqlite`）、`CHECKPOINT_PATH`、`REQUIRE_CONFIRMATION`、`MAX_CONTEXT_CHARS`。
 
-### 真实模式（可选）
+### 真实 LLM 配置（可选）
 
 ```dotenv
 LLM_PROVIDER=openai
@@ -38,7 +38,7 @@ MAX_TASK_DURATION_SECONDS=360
 ```
 
 - 不需要数据服务 API Key；数据来自 OSM Nominatim/Overpass、Open-Meteo、routing.openstreetmap.de、Wikipedia。
-- 真实模式响应较慢（公开服务 + 真实 LLM；整趟规划可能需要数分钟），并可能因限流/超时而部分降级；数据来源、价格/币种规则和限制见 [LIVE.md](LIVE.md)。
+- Live 旅行数据会访问公共服务；若同时配置真实 LLM，整趟规划可能需要数分钟。公开服务可能限流/超时并导致部分调研降级；数据来源、价格/币种规则和限制见 [LIVE.md](LIVE.md)。
 - 外币行程请使用当地币种（如日本用 `JPY`）；系统不做静默汇率换算。
 - 公共部署请把 `LIVE_USER_AGENT` 改为真实可联系 URL/邮箱。
 
@@ -95,9 +95,9 @@ docker compose up --build
 ```
 
 - API：<http://localhost:8000>（文档 `/docs`），UI：<http://localhost:8501>。
-- 数据保存在命名卷 `tripmate_data` 中（`/data/tripmate.db`、`/data/checkpoints.sqlite`）；默认 Mock 模式无需 API Key。
+- 数据保存在命名卷 `tripmate_data` 中（`/data/tripmate.db`、`/data/checkpoints.sqlite`）；默认使用 Live 旅行数据 + Mock LLM，无需数据服务 API Key，但需要网络。
 - 停止：`docker compose down`（加 `-v` 会删除持久化数据卷）。
 
 ## Mock 数据声明
 
-Mock 景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），不是实时、已核验或官方信息；行程中的交通费用与费用范围提示均为模型估算。真实出行前必须通过官方渠道核验开放时间、价格与交通。
+只有显式设置 `TOOL_PROVIDER=mock` 时，景点/餐厅/天气/路线/目的地资料才来自合成演示数据（`data_origin=mock`），不是实时、已核验或官方信息；行程中的交通费用与费用范围提示均为模型估算。真实出行前必须通过官方渠道核验开放时间、价格与交通。
