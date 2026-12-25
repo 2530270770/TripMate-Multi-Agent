@@ -597,9 +597,16 @@ class WorkflowNodes:
             review = ReviewResult.model_validate(review_data)
         else:
             review = ReviewResult(
-                passed=not error,
-                issues=[],
-                summary="Workflow finished without a completed review.",
+                passed=False,
+                issues=[
+                    ReviewIssue(
+                        severity=IssueSeverity.ERROR,
+                        category=IssueCategory.OTHER,
+                        description="审核结果缺失，无法确认行程计划通过。",
+                        suggested_fix="恢复审核状态并重新运行 Reviewer；不能跳过必需的审核环节。",
+                    )
+                ],
+                summary="Workflow finished without a review result; approval is blocked.",
                 reviewer="workflow",
             )
         if error:
