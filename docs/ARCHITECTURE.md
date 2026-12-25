@@ -141,6 +141,7 @@ WorkflowRunner -> LangGraph graph -> nodes -> EventSink (app/observability/event
 ## 10. 目的地一致性与城际交通证据
 
 - `PlannerAgent` 在结构化输出校验阶段检查目的地覆盖、日期范围、地点所属城市和同日重复地点 ID；无效草稿会返回给结构化执行器修复，而不是直接进入计划组装。
+- Research 分支合并时按 Provider ID 去重；当不同 OSM 对象具有相同规范化城市、地点名和地址时，也会折叠为同一候选地点。Context Research 会主动请求相邻目的地之间的路线，是否可用仍由 Provider 能力决定。
 - `validate_plan()` 再次执行独立确定性校验：请求目的地是否全部覆盖、日程城市是否合法、地点城市是否与日程一致、重复地点和 `source_refs` 是否缺失。
 - `assemble_plan()` 根据日程中的城市切换检查 `ResearchBundle.routes`。路线缺失或字段不完整会转成计划警告；路线证据不会被误当成已确认的交通班次，也不会自动加入预算。
 - 这组校验形成双层保护：Planner 输出阶段尽早拦截，最终审核阶段防止后续节点或其他计划来源绕过约束。
