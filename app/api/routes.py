@@ -20,7 +20,8 @@ def _service(request: Request) -> TripService:
 
 
 def _sse(event: WorkflowEvent) -> str:
-    return f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
+    event_id = f"id: {event.event_id}\\n" if event.event_id is not None else ""
+    return f"{event_id}event: {event.type}\\ndata: {event.model_dump_json()}\\n\\n"
 
 
 @router.post("", response_model=TripRecord, status_code=201)
