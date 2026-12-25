@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     live_user_agent: str = "TripMate/0.6 (https://github.com/2530270770/TripMate-Multi-Agent) httpx/0.28"
     live_http_timeout_seconds: float = Field(default=25.0, gt=0, le=120)
     nominatim_min_interval_seconds: float = Field(default=1.1, ge=0, le=10)
+    # Process-local live-data cache TTLs. Negative results use a shorter TTL.
+    live_geocode_cache_ttl_seconds: float = Field(default=86400.0, gt=0, le=604800)
+    live_place_cache_ttl_seconds: float = Field(default=21600.0, gt=0, le=604800)
+    live_overpass_cache_ttl_seconds: float = Field(default=1800.0, gt=0, le=86400)
+    live_negative_cache_ttl_seconds: float = Field(default=300.0, gt=0, le=3600)
 
     # Harness limits
     max_agent_steps: int = Field(default=6, ge=1, le=30)
