@@ -14,7 +14,7 @@ TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付�
 |---|---|---|
 | 需求解析与完整性检查 | `app/agents/supervisor.py`、`app/services/requirements.py` | LLM/Mock 提取结构化字段；缺失关键信息时请求用户补充，不猜测 |
 | Multi-Agent 编排 | `app/orchestration/` | LangGraph 类型化状态、条件路由、并行调研分支、有限重规划、`interrupt`/resume |
-| Research 工具调用 | `app/tools/`、`app/services/providers.py`、`app/services/live_provider.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；Mock 与 Live 开放数据 Provider 适配器隔离外部服务 |
+| Research 工具调用 | `app/tools/`、`app/services/providers.py`、`app/services/live_provider.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；按 Provider ID/城市+名称+地址去重，并为多城市行程主动检索城际路线 |
 | Planner 结构化规划 | `app/agents/planner.py`、`app/services/planning.py` | 输出 `PlanDraft`（引用 research 的 place_id），代码组装 `TravelPlan` 并计算费用与来源 |
 | Reviewer 双层审核 | `app/agents/reviewer.py`、`app/services/validation.py` | 确定性规则校验 + 语义 LLM 审核，合并为结构化 `ReviewResult` |
 | 有界重规划 | `app/orchestration/routing.py`、`app/orchestration/nodes.py` | 默认最多 2 次（可配置）；达到上限后返回最佳计划并保留未解决问题 |
