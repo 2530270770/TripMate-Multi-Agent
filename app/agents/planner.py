@@ -84,7 +84,9 @@ class PlannerAgent:
             for day in draft.daily_itineraries:
                 if day.date < request.start_date or day.date > request.end_date:
                     return f"Day {day.date.isoformat()} is outside the requested trip dates."
-                if not any(city_matches(day.city, destination) for destination in request.destinations):
+                if not any(
+                    city_matches(day.city, destination) for destination in request.destinations
+                ):
                     return f"Day city '{day.city}' is not in the requested destinations."
                 seen_place_ids: set[str] = set()
                 for item in day.items:
