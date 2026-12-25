@@ -546,13 +546,16 @@ def test_default_settings_use_live_travel_data_without_changing_llm_default():
 
 async def test_live_provider_rejects_malformed_overpass_payload():
     provider, client = make_provider(lambda request: httpx.Response(200, json={}))
-    provider._geocode_cache["osaka"] = {
-        "lat": 34.69,
-        "lon": 135.50,
-        "bbox": (34.5, 135.3, 34.8, 135.6),
-        "display_name": "Osaka, Japan",
-        "name": "Osaka",
-    }
+    provider._geocode_cache.set(
+        "osaka",
+        {
+            "lat": 34.69,
+            "lon": 135.50,
+            "bbox": (34.5, 135.3, 34.8, 135.6),
+            "display_name": "Osaka, Japan",
+            "name": "Osaka",
+        },
+    )
     async with client:
         with pytest.raises(ProviderError, match="invalid response"):
             await provider._fetch_overpass("Osaka", "attraction", notable_only=False)
