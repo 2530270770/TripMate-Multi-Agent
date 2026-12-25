@@ -1,0 +1,91 @@
+"""Centralized application settings.
+
+All configuration is read from environment variables (and an optional local
+`.env` file). Defaults are fully offline: deterministic mock LLM and mock
+travel-data provider, no API keys required.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+
+    # LLM
+    llm_provider: str = "mock"
+    llm_model: str = ""
+    llm_api_base: str | None = None
+    llm_api_key: SecretStr | None = None
+    llm_temperature: float = 0.0
+
+    # Travel data provider
+    tool_provider: str = "mock"
+
+    # Harness limits
+    max_agent_steps: int = Field(default=6, ge=1, le=30)
+    max_tool_calls: int = Field(default=12, ge=0, le=100)
+    max_task_duration_seconds: float = Field(default=90.0, gt=0, le=3600)
+    max_replanning_attempts: int = Field(default=2, ge=0, le=5)
+    tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    tool_max_retries: int = Field(default=1, ge=0, le=5)
+    tool_retry_backoff_seconds: float = Field(default=0.05, ge=0, le=5)
+    max_context_chars: int = Field(default=24000, ge=2000, le=200000)
+
+    # Persistence
+    database_path: str = "data/tripmate.db"
+    checkpoint_backend: Literal["memory", "sqlite"] = "memory"
+
+    # Human-in-the-loop
+    require_confirmation: bool = False
+
+    # Optional LangSmith tracing
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_project: str = "tripmate"
+
+    @field_validator("llm_provider", "tool_provider")
+    @classmethod
+    def _normalize_provider(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("log_level")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        return value.strip().upper()
+
+    @property
+    def llm_api_key_value(self) -> str | None:
+        return self.llm_api_key.get_secret_value() if self.llm_api_key else None
+
+    @property
+    def database_file(self) -> Path:
+        return Path(self.database_path)
+
+    @property
+    def llm_model_name(self) -> str:
+        return self.llm_model or ("mock-travel" if self.llm_provider == "mock" else "")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def clear_settings_cache() -> None:
+    """Testing helper: drop the cached settings singleton."""
+    get_settings.cache_clear()

@@ -2,7 +2,22 @@
 
 > 基于 Multi-Agent 与轻量级 Agent Harness 的智能旅行规划系统。项目目标是探索 Agent 协作、工具调用、上下文管理、执行控制与可靠性设计。
 
-**项目状态：规划阶段 / 持续开发中**
+**项目状态：M1 已完成（Single-Agent MVP）；M2–M6 按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现中。**
+
+## 快速开始（M1 已可用）
+
+默认使用离线 Mock LLM 与 Mock 旅行数据，无需任何 API Key：
+
+```bash
+uv sync
+uv run python -m app.cli demo                         # 内置的大阪+京都 5 天示例
+uv run python -m app.cli plan "2026-05-01 到 2026-05-03 去大阪和京都旅行，2人，人均预算8000元，喜欢动漫、美食、自然和历史，行程轻松一点，要求：不要安排太满"
+uv run pytest                                         # 单元 + 集成 + 端到端测试
+```
+
+- M1 已实现：集中配置、LLM Factory、Mock LLM/Provider、Pydantic 数据契约、工具注册/执行（超时、重试、权限、预算）、执行循环、单 Agent 端到端流程、CLI、确定性预算/行程校验。
+- 当前进度与每阶段验证结果见 [docs/PROGRESS.md](docs/PROGRESS.md)，环境说明见 [docs/SETUP.md](docs/SETUP.md)。
+- 后续阶段将加入 LangGraph 多 Agent、完整 Harness 治理、Checkpoint/HITL、FastAPI/SQLite/Streamlit 与评估报告。
 
 TripMate 不只是一个根据提示词生成旅游攻略的聊天机器人。它通过多个专业 Agent 协作完成旅行信息收集、行程规划和方案审核，并通过轻量级 Harness 统一管理 Agent 的工具调用、上下文、执行预算和异常处理。
 

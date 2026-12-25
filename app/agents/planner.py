@@ -1,0 +1,107 @@
+"""Planner Agent: structured itinerary generation with deterministic assembly."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from app.agents.base import make_run_id
+from app.core.exceptions import PlanAssemblyError
+from app.harness.agent_executor import AgentExecutor
+from app.harness.context_manager import ContextManager
+from app.llm.prompts import PLANNER_SYSTEM_PROMPT
+from app.llm.protocol import TASK_PLAN
+from app.models.execution import AgentExecutionRecord
+from app.models.itinerary import PlanDraft, TravelPlan
+from app.models.review import ReviewIssue
+from app.models.travel import ResearchBundle, TravelRequest
+from app.services.planning import assemble_plan
+
+
+class PlanResult(BaseModel):
+    ok: bool
+    plan: TravelPlan | None = None
+    draft: PlanDraft | None = None
+    error: str | None = None
+    record: AgentExecutionRecord
+
+
+class PlannerAgent:
+    name = "planner"
+
+    def __init__(self, executor: AgentExecutor, *, max_context_chars: int = 24000, max_steps: int = 4) -> None:
+        self.executor = executor
+        self.max_context_chars = max_context_chars
+        self.max_steps = max_steps
+
+    async def plan(
+        self,
+        *,
+        request: TravelRequest,
+        research: ResearchBundle,
+        feedback: list[ReviewIssue] | None = None,
+        previous_plan: TravelPlan | None = None,
+        plan_version: int = 1,
+        run_id: str | None = None,
+    ) -> PlanResult:
+        run_id = run_id or make_run_id("plan", self.name)
+        lookup = research.place_lookup()
+
+        def validate_draft(draft: PlanDraft) -> str | None:
+            unknown = sorted(
+                {
+                    item.place_id
+                    for day in draft.daily_itineraries
+                    for item in day.items
+                    if item.place_id not in lookup
+                }
+            )
+            if unknown:
+                return (
+                    "Unknown place_id values that are not in the research results: "
+                    + ", ".join(unknown[:8])
+                    + ". Use only place_id values present in research."
+                )
+            if not draft.daily_itineraries:
+                return "The plan must contain at least one daily itinerary."
+            return None
+
+        context = (
+            ContextManager(original_constraints=request, max_chars=self.max_context_chars)
+            .set_task({"instruction": "Create or revise the daily itinerary and respond with PlanDraft JSON."})
+            .set_research(research)
+            .set_plan(previous_plan)
+            .set_feedback(feedback or [])
+        )
+        result = await self.executor.run_structured(
+            agent_name=self.name,
+            task_channel=TASK_PLAN,
+            system_prompt=PLANNER_SYSTEM_PROMPT,
+            input_text=context.to_prompt_text(),
+            schema=PlanDraft,
+            run_id=run_id,
+            max_steps=self.max_steps,
+            result_validator=validate_draft,
+        )
+        if not result.ok or not isinstance(result.output, PlanDraft):
+            return PlanResult(
+                ok=False,
+                error=(
+                    f"行程生成未成功（{result.status.value}）："
+                    f"{result.error_message or '模型未返回有效的行程草稿。'}"
+                ),
+                record=result.record,
+            )
+        draft = result.output
+        try:
+            plan = assemble_plan(draft, request, research, plan_version=plan_version)
+        except PlanAssemblyError as exc:
+            return PlanResult(
+                ok=False,
+                draft=draft,
+                error=exc.message,
+                record=result.record,
+            )
+        return PlanResult(ok=True, plan=plan, draft=draft, record=result.record)
+
+
+__all__ = ["PlanResult", "PlannerAgent", "Field"]
