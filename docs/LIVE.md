@@ -32,6 +32,10 @@ MAX_TASK_DURATION_SECONDS=360
 | `LIVE_HTTP_TIMEOUT_SECONDS` | `25` | 单次 HTTP 读超时（秒） |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | 目的地地理编码/范围查询 |
 | `NOMINATIM_MIN_INTERVAL_SECONDS` | `1.1` | Nominatim 最小请求间隔，遵守其使用政策 |
+| `LIVE_GEOCODE_CACHE_TTL_SECONDS` | `86400` | 成功地理编码缓存 24 小时 |
+| `LIVE_PLACE_CACHE_TTL_SECONDS` | `21600` | 单地点详情缓存 6 小时 |
+| `LIVE_OVERPASS_CACHE_TTL_SECONDS` | `1800` | Overpass 搜索结果缓存 30 分钟 |
+| `LIVE_NEGATIVE_CACHE_TTL_SECONDS` | `300` | 未找到地点/空结果缓存 5 分钟，避免长期缓存暂时性缺失 |
 | `OVERPASS_URL` | `https://overpass.openstreetmap.fr/api/interpreter` | 主要 Overpass 实例 |
 | `OVERPASS_FALLBACK_URL` | `https://overpass-api.de/api/interpreter` | 主实例暂时性失败时的备用实例 |
 | `OPEN_METEO_FORECAST_URL` | `https://api.open-meteo.com/v1/forecast` | 天气预报表 |
@@ -70,6 +74,8 @@ LLM 需要支持工具调用（tool calling），因为 Research 分支会调用
 - 时间型数据（天气）使用真实当前日期：预报只覆盖有限窗口；安排很远未来日期时可正常生成行程，但天气会缺失并出现警告。
 - Research 默认每个目的地调用一次景点/餐厅搜索：景点默认 8 个候选、餐厅默认 6 个候选；真实模型通常通过 `limit` 调整。
 - Overpass 主实例失败会尝试备用实例；请求失败/限流会通过 ToolExecutor 重试，最终失败会变成调研警告，不影响其它分支（部分降级）。
+- Provider 实例内缓存带 TTL：地理编码 24 小时、地点详情 6 小时、Overpass 搜索 30 分钟；空结果/未命中使用更短的 5 分钟 TTL，避免一次暂时性缺失被长期记住。TTL 可通过上表环境变量调整。
+- 缓存是进程内存级别：服务重启后清空，多 worker 之间不共享；LiveOpenDataProvider.cache_stats 提供命中、未命中、过期和当前条目数，便于本地诊断，不暴露缓存内容。
 - Wikipedia 的 User-Agent 必须带可联系 URL/邮箱；默认 User-Agent 仅用于本地自托管演示，公开部署请设置 `LIVE_USER_AGENT`。
 - 公开服务有使用政策与限流：Nominatim 已节流，Overpass 结果有本地缓存；请勿高频批量请求。
 
