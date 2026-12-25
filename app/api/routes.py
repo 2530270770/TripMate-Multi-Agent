@@ -20,8 +20,8 @@ def _service(request: Request) -> TripService:
 
 
 def _sse(event: WorkflowEvent) -> str:
-    event_id = f"id: {event.event_id}\\n" if event.event_id is not None else ""
-    return f"{event_id}event: {event.type}\\ndata: {event.model_dump_json()}\\n\\n"
+    event_id = f"id: {event.event_id}\n" if event.event_id is not None else ""
+    return f"{event_id}event: {event.type}\ndata: {event.model_dump_json()}\n\n"
 
 
 @router.post("", response_model=TripRecord, status_code=201)
@@ -108,7 +108,7 @@ async def stream_events(
                     event = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except asyncio.TimeoutError:
                     # Keep proxies and browsers from treating an active stream as idle.
-                    yield ": keep-alive\\n\\n"
+                    yield ": keep-alive\n\n"
                     continue
                 if event is None:
                     # A bounded subscriber queue overflowed. Recover every missed
