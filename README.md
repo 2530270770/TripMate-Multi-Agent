@@ -79,13 +79,13 @@ uv run python -m app.cli demo       # 内置的大阪+京都 5 天示例
 自然语言请求（默认真实联网检索；日本行程请使用 JPY 预算）：
 
 ```bash
-uv run python -m app.cli plan "2026-05-01 到 2026-05-03 去大阪和京都旅行，2人，人均预算8000元，喜欢动漫、美食、自然和历史，行程轻松一点，要求：不要安排太满"
+uv run python -m app.cli plan "2026-12-28 到 2026-12-30 去大阪和京都旅行，2人，人均预算80000日元，喜欢动漫、美食、自然和历史，行程轻松一点，要求：不要安排太满"
 ```
 
 交互式澄清 / 确认：
 
 ```bash
-uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算8000元，喜欢美食"
+uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算80000日元，喜欢美食"
 uv run python -m app.cli demo --confirm --interactive
 ```
 
@@ -122,7 +122,7 @@ TOOL_PROVIDER=live
 TOOL_TIMEOUT_SECONDS=45
 TOOL_MAX_RETRIES=2
 TOOL_RETRY_BACKOFF_SECONDS=1.0
-MAX_TASK_DURATION_SECONDS=240
+MAX_TASK_DURATION_SECONDS=360
 ```
 
 旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源与限制见 [docs/LIVE.md](docs/LIVE.md)。
@@ -161,7 +161,7 @@ MAX_TASK_DURATION_SECONDS=240
 uv run pytest
 ```
 
-最近一次结果：**142 passed in ~9.6s**（全部离线；Mock LLM/Provider，另含 live Provider 的 HTTP Mock 测试）。覆盖：
+历史一次本地回归记录：**142 passed in ~9.6s**（全部离线；Mock LLM/Provider，另含 live Provider 的 HTTP Mock 测试）。该记录早于当前分支最近的 Live Provider 响应校验修改，不代表本次修改已通过回归；当前环境尚未完成重新运行。覆盖：
 - 单元：Pydantic 校验、预算/校验规则、解析器、Provider 归一化与 Mock 来源、规划组装、工具注册/权限/参数/超时/重试/预算、ContextManager 约束保留、ExecutionLoop 限制（步数/工具调用/时长/Token/结构化修复）、候选校验器、路由、用户编辑约束保留、前端解析函数。
 - 集成：单 Agent 端到端、并行研究部分失败、LangGraph 成功/澄清/评审失败重规划/重规划上限/事件序列、确认/拒绝/连续拒绝、SQLite Checkpoint 跨重启恢复、API 全端点与错误格式、SSE 回放与 `after_id`、持久化与重启检索、eval runner。
 - E2E：完整请求 → 校验 → 持久化 → 检索；评审反馈触发重规划；重规划上限带未解决问题收尾。
@@ -204,7 +204,7 @@ uv run python -m eval.runner
 | `LIVE_USER_AGENT` / `LIVE_HTTP_TIMEOUT_SECONDS` | 见 LIVE.md / `25` | 真实模式请求公开服务的 User-Agent 与 HTTP 超时 |
 | `MAX_AGENT_STEPS` | `6` | 单个 Agent 执行最大步数 |
 | `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
-| `MAX_TASK_DURATION_SECONDS` | `90` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
+| `MAX_TASK_DURATION_SECONDS` | `360` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
 | `MAX_REPLANNING_ATTEMPTS` | `2` | 工作流重规划上限 |
 | `TOOL_TIMEOUT_SECONDS` / `TOOL_MAX_RETRIES` | `10` / `1` | 工具超时与可重试暂时性错误的最大重试次数 |
 | `MAX_CONTEXT_CHARS` | `60000` | ContextManager 字符预算（原始约束永不裁剪） |
