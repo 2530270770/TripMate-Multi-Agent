@@ -52,6 +52,8 @@ def build_quality_summary(cities: list[dict[str, Any]]) -> dict[str, Any]:
     missing_coordinates = count_missing(
         lambda item: item.get("latitude") is None or item.get("longitude") is None
     )
+    route_records = [route for city in cities for route in city.get("routes", [])]
+    routes_available = sum(bool(route.get("available")) for route in route_records)
     sources = Counter(
         str(record.get("source_name") or "unknown")
         for city in cities
@@ -74,6 +76,9 @@ def build_quality_summary(cities: list[dict[str, Any]]) -> dict[str, Any]:
         "opening_hours_missing_rate": round(missing_hours / total, 4) if total else None,
         "coordinates_missing_count": missing_coordinates,
         "coordinates_missing_rate": round(missing_coordinates / total, 4) if total else None,
+        "routes_checked": len(route_records),
+        "routes_available": routes_available,
+        "routes_unavailable": len(route_records) - routes_available,
         "source_counts": dict(sources),
     }
 
@@ -110,6 +115,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"({metrics['opening_hours_missing_rate'] if metrics['opening_hours_missing_rate'] is not None else 'n/a'})",
         f"- Missing coordinates: {metrics['coordinates_missing_count']} "
         f"({metrics['coordinates_missing_rate'] if metrics['coordinates_missing_rate'] is not None else 'n/a'})",
+        f"- Walking routes: {metrics['routes_available']} available / {metrics['routes_checked']} checked",
         "",
         "## Provider sources",
         "",
@@ -262,7 +268,7 @@ async def async_main(args: argparse.Namespace) -> int:
     print(f"JSON report: {json_path}")
     print(f"Markdown report: {markdown_path}")
     print(f"Errors: {len(report['errors'])}; warnings: {len(report['warnings'])}")
-    return 0 if report["status"] != "failed" else 1
+    return {"passed": 0, "failed": 1, "partial": 2}[report["status"]]
 
 
 def main() -> int:
