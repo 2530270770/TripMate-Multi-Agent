@@ -1,8 +1,8 @@
 # 真实模式（Live）使用说明
 
-TripMate 默认使用真实开放数据进行旅行调研，不需要付费数据 API Key。LLM Provider 独立配置；如需模型驱动规划，可配置支持 tool calling 的真实模型。
+TripMate 默认使用真实开放数据进行旅行调研，不需要付费数据 API Key。旅行数据 Provider 与 LLM Provider 相互独立：默认 `TOOL_PROVIDER=live`，而 `LLM_PROVIDER=mock` 仅表示使用离线规则模型，不代表旅行数据来自 Mock。若要使用真实模型进行需求解析、工具调用和语义审核，请配置支持 tool calling 的 OpenAI 兼容模型。
 
-- **LLM**：通过 OpenAI 兼容接口调用真实模型（如 DeepSeek、OpenAI 兼容网关等）。
+- **LLM**：配置 `LLM_PROVIDER=openai` 后，通过 OpenAI 兼容接口调用真实模型（如 DeepSeek、OpenAI 兼容网关等）；未配置时使用明确标识的离线 Mock LLM。
 - **旅行数据**：`TOOL_PROVIDER=live` 使用 OpenStreetMap、Open-Meteo、OSRM 兼容路由与 Wikipedia 等公开服务。
 - Mock Provider 仅用于隔离测试与离线评估；正常 CLI/API/UI 运行默认使用 Live Provider。真实运行遇到网络错误时不得静默回退到 Mock。
 
@@ -21,14 +21,14 @@ TOOL_PROVIDER=live
 TOOL_TIMEOUT_SECONDS=45
 TOOL_MAX_RETRIES=2
 TOOL_RETRY_BACKOFF_SECONDS=1.0
-MAX_TASK_DURATION_SECONDS=240
+MAX_TASK_DURATION_SECONDS=360
 ```
 
 其他可选的真实模式配置（均有默认值，通常无需设置）：
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `LIVE_USER_AGENT` | `TripMate/0.6 (self-hosted open-data travel planner; https://localhost/tripmate) httpx/0.28` | 请求公开服务的 User-Agent；Wikimedia 要求包含可联系 URL/邮箱。公开部署请改为真实联系信息 |
+| `LIVE_USER_AGENT` | `TripMate/0.6 (self-hosted open-data travel planner; https://github.com/2530270770/TripMate-Multi-Agent) httpx/0.28` | 请求公开服务的 User-Agent；Wikimedia 要求包含可联系 URL/邮箱。公开部署请改为真实联系信息 |
 | `LIVE_HTTP_TIMEOUT_SECONDS` | `25` | 单次 HTTP 读超时（秒） |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | 目的地地理编码/范围查询 |
 | `NOMINATIM_MIN_INTERVAL_SECONDS` | `1.1` | Nominatim 最小请求间隔，遵守其使用政策 |
