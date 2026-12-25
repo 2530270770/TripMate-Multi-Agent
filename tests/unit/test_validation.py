@@ -228,6 +228,7 @@ def test_review_result_derives_passed_from_errors():
     combined = ReviewResult(passed=True, issues=[issue], reviewer="x")
     assert combined.passed is False
 
+
 def test_requested_destinations_must_all_have_itinerary_days(sample_request):
     request = TravelRequest.model_validate(
         {**sample_request_data(), "destinations": ["Osaka", "Kyoto"]}
