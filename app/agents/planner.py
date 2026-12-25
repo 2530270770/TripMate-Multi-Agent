@@ -69,6 +69,19 @@ class PlannerAgent:
                     + ", ".join(unknown[:8])
                     + ". Use only place_id values present in research."
                 )
+            from app.services.cities import city_matches
+            for day in draft.daily_itineraries:
+                if day.date < request.start_date or day.date > request.end_date:
+                    return f"Day {day.date.isoformat()} is outside the requested trip dates."
+                if not any(city_matches(day.city, destination) for destination in request.destinations):
+                    return f"Day city '{day.city}' is not in the requested destinations."
+                for item in day.items:
+                    place = lookup[item.place_id]
+                    if not city_matches(day.city, place.city):
+                        return (
+                            f"Place '{place.name}' belongs to '{place.city}' but was scheduled on a "
+                            f"'{day.city}' day. Keep each place in its researched city."
+                        )
             if not draft.daily_itineraries:
                 return "The plan must contain at least one daily itinerary."
             return None
