@@ -289,6 +289,36 @@ def test_sse_events_replay_and_after_id(api_client):
         event["event_id"] for event in events if event["event_id"] > after
     ]
 
+    # Standard SSE clients reconnect with Last-Event-ID rather than a custom query.
+    resumed = api_client.get(
+        f"/api/trips/{trip_id}/events",
+        params={"follow": "false"},
+        headers={"Last-Event-ID": str(after)},
+    )
+    assert resumed.status_code == 200
+    resumed_events = parse_sse(resumed.text)
+    assert [event["event_id"] for event in resumed_events] == [
+        event["event_id"] for event in events if event["event_id"] > after
+    ]
+
+    # An explicit after_id query parameter wins when both cursors are supplied.
+    query_cursor = events[-2]["event_id"]
+    precedence = api_client.get(
+        f"/api/trips/{trip_id}/events",
+        params={"follow": "false", "after_id": query_cursor},
+        headers={"Last-Event-ID": str(after)},
+    )
+    precedence_events = parse_sse(precedence.text)
+    assert [event["event_id"] for event in precedence_events] == [
+        event["event_id"] for event in events if event["event_id"] > query_cursor
+    ]
+
+    invalid_cursor = api_client.get(
+        f"/api/trips/{trip_id}/events",
+        headers={"Last-Event-ID": "not-an-integer"},
+    )
+    assert invalid_cursor.status_code == 422
+
 
 def test_plan_persists_across_application_restart(settings):
     app1 = create_app(settings)
