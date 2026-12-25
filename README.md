@@ -2,7 +2,7 @@
 
 > 基于 **LangGraph + LangChain + Pydantic v2 + FastAPI + Streamlit** 的可运行工程：多个专业 Agent 协作收集旅行信息、规划行程、审核方案，并通过轻量级 **Agent Harness** 治理工具调用、上下文、执行预算与异常；支持 Checkpoint/HITL、SQLite 持久化、评估与演示 UI。
 
-**项目状态：M1–M6 全部完成**（按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现、测试、更新文档并提交）。默认使用离线 **Mock LLM + Mock 数据 Provider**，无需任何 API Key 即可完整演示；也支持 **真实 LLM + 真实开放数据**（`TOOL_PROVIDER=live`，OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key），配置见 [docs/LIVE.md](docs/LIVE.md)。
+**项目状态：M1–M6 的基础实现已具备，仍需持续回归与真实数据验证。** 默认旅行数据 Provider 使用真实开放数据（`TOOL_PROVIDER=live`：OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key）；LLM 单独配置。测试可使用隔离的 Mock/fixture，但真实运行不应把合成数据当作旅行事实。配置见 [docs/LIVE.md](docs/LIVE.md)。
 
 TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。
 
@@ -68,7 +68,7 @@ clarify / confirm_plan 通过 LangGraph interrupt 暂停，Command(resume=...) �
 
 ## 3. 快速开始
 
-要求：Python 3.11+（仓库 `.python-version` 为 3.12）与 [uv](https://docs.astral.sh/uv/)。无需 API Key。
+要求：Python 3.11+（仓库 `.python-version` 为 3.12）与 [uv](https://docs.astral.sh/uv/)。真实旅行数据使用公开服务，无需数据 API Key；如需模型驱动规划，需配置支持 tool calling 的 LLM。
 
 ```bash
 uv sync
@@ -113,7 +113,7 @@ docker compose up --build
 
 更多演示步骤与预期结果见 [docs/DEMO.md](docs/DEMO.md)；完整环境与命令见 [docs/SETUP.md](docs/SETUP.md)。
 
-### 真实模式（使用真实 LLM 与真实旅行数据）
+### 真实数据模式（默认启用）
 
 在 `.env` 中设置真实 LLM（`LLM_PROVIDER=openai`、`LLM_MODEL`、`LLM_API_BASE`、`LLM_API_KEY`）并设置：
 
@@ -125,7 +125,7 @@ TOOL_RETRY_BACKOFF_SECONDS=1.0
 MAX_TASK_DURATION_SECONDS=240
 ```
 
-然后使用与 Mock 相同的 CLI / API / UI 命令。真实模式需要网络；预计单次请求比 Mock 慢，数据源与限制见 [docs/LIVE.md](docs/LIVE.md)。
+旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源与限制见 [docs/LIVE.md](docs/LIVE.md)。
 
 ## 4. 数据来源、Mock、真实模式与不确定性
 
