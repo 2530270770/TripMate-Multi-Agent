@@ -48,6 +48,8 @@ def test_live_smoke_quality_summary_reports_missing_fields_and_duplicates():
     assert summary["opening_hours_missing_count"] == 2
     assert summary["coordinates_missing_count"] == 1
     assert summary["destinations_with_weather"] == 1
+    assert summary["routes_checked"] == 1
+    assert summary["routes_available"] == 1
     assert summary["source_counts"] == {
         "OpenStreetMap": 3,
         "Open-Meteo": 1,
@@ -88,3 +90,4 @@ def test_live_smoke_markdown_discloses_partial_results_without_fabrication():
     assert "Status: **partial**" in markdown
     assert "Osaka: attractions returned no records." in markdown
     assert "Missing prices, hours, ratings, and fares remain unknown" in markdown
+    assert "Walking routes: 0 available / 0 checked" in markdown
