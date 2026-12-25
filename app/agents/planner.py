@@ -76,7 +76,11 @@ class PlannerAgent:
                 for destination in request.destinations
                 if not any(city_matches(destination, city) for city in scheduled_cities)
             ]
-            if missing_destinations:
+            # When there are fewer trip days than requested destinations, the
+            # planner must still produce a best-effort draft. The final deterministic
+            # review reports uncovered destinations as errors, so the plan remains
+            # explicitly unresolved instead of failing before a plan can be reviewed.
+            if missing_destinations and request.duration_days >= len(request.destinations):
                 return (
                     "The draft does not allocate any itinerary day to requested destinations: "
                     + ", ".join(missing_destinations)
