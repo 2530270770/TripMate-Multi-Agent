@@ -14,6 +14,7 @@ from app.models.execution import AgentExecutionRecord
 from app.models.itinerary import PlanDraft, TravelPlan
 from app.models.review import ReviewIssue
 from app.models.travel import ResearchBundle, TravelRequest
+from app.services.cities import city_matches
 from app.services.planning import assemble_plan
 
 
@@ -69,7 +70,6 @@ class PlannerAgent:
                     + ", ".join(unknown[:8])
                     + ". Use only place_id values present in research."
                 )
-            from app.services.cities import city_matches
             scheduled_cities = {day.city for day in draft.daily_itineraries}
             missing_destinations = [
                 destination
@@ -77,7 +77,10 @@ class PlannerAgent:
                 if not any(city_matches(destination, city) for city in scheduled_cities)
             ]
             if missing_destinations:
-                return "The draft does not allocate any itinerary day to requested destinations: " + ", ".join(missing_destinations)
+                return (
+                    "The draft does not allocate any itinerary day to requested destinations: "
+                    + ", ".join(missing_destinations)
+                )
             for day in draft.daily_itineraries:
                 if day.date < request.start_date or day.date > request.end_date:
                     return f"Day {day.date.isoformat()} is outside the requested trip dates."
