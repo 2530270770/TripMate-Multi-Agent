@@ -50,6 +50,7 @@ flowchart TD
 - 每个研究分支拥有自己的工具白名单、超时/重试/预算和 `ResearchBranchResult`；失败降级为 `ResearchBundle.warnings`，不会编造数据。
 - 初始计划版本为 1；每次成功生成新计划 `plan_version` 递增。重规划上限来自 `Settings.max_replanning_attempts`，由 `replanning_allowed()` 路由保证不会超限。
 - 经过上限后仍未解决的问题保留在 `TravelPlan.issues`、`review_status=unresolved_issues` 和 `final_response` 中，并写入警告。
+- 语义 Reviewer 调用失败或节点异常时，以 `ERROR` 级审核问题表示“审核未完成”，阻止系统将其标记为通过；工作流会按同一重规划上限重试，耗尽后显式返回 `unresolved_issues`。
 
 ### 状态
 
