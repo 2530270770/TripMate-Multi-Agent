@@ -252,6 +252,20 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 已知限制（真实模式）：见 [LIVE.md](LIVE.md) 与 README；真实公开数据不保证完整/实时，当前不支持汇率换算、本地交通费用估算和 `transit` 路线；真实 LLM 行为的确定性/质量不在自动 Mock 评估覆盖范围。
 
 
-## M8 — Live data freshness and cache observability（进行中）
+## M8 — Live data freshness and cache observability（已完成）
 
-本阶段目标：避免长生命周期服务永久复用旧的开放数据结果，并让缓存行为可诊断。缓存只在 Provider 实例内生效，不引入 Redis/外部依赖；空结果采用短 TTL，避免暂时性无数据被长期缓存。计划输出增加地点候选、目的地覆盖、价格/开放时间/坐标缺失和路线可用率摘要；这些是数据完整性指标，不是虚构的质量评分。
+实现内容：
+
+- Live Provider 的地理编码、地点详情、Overpass 原始查询与聚合结果均改为 TTL 缓存；默认 TTL 分别为 24 小时、6 小时、30 分钟。未命中/空结果采用 5 分钟短 TTL，防止短暂性数据缺失长期污染缓存。
+- TTL 可通过 `LIVE_GEOCODE_CACHE_TTL_SECONDS`、`LIVE_PLACE_CACHE_TTL_SECONDS`、`LIVE_OVERPASS_CACHE_TTL_SECONDS`、`LIVE_NEGATIVE_CACHE_TTL_SECONDS` 调整；使用单调时钟计算过期时间，不依赖系统墙上时钟。
+- 增加 `LiveOpenDataProvider.cache_stats`，统计命中、未命中、过期与当前条目数；读取统计不会改变命中/未命中计数。
+- 保留同一次 notable + fallback 合并查询中地点对象的一致性，避免重复 OSM 条目因不同抓取时间戳产生不必要差异。
+- 计划增加调研质量摘要：候选地点数、目的地覆盖数、价格/开放时间/坐标缺失数、已查询路线中的可用数。仅报告可观测的完整性指标，不构造主观质量分数，不补造缺失事实。
+- 测试覆盖正向缓存命中、Overpass TTL 过期后刷新、地理编码缓存复用、负向缓存短 TTL、数据质量摘要与原有异常响应行为。
+
+验证（GitHub Actions，commit `15a811d6c7ef5e6b32268bf19ccf70daa55b257e`）：
+
+- Python 3.11：**157 passed**。
+- Python 3.12：**157 passed**。
+- 两个环境均通过依赖安装、compileall 与完整离线 pytest。
+- CI：[run 51777613800](https://github.com/2530270770/TripMate-Multi-Agent/actions/runs/51777613800)。
