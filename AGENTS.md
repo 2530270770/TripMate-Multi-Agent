@@ -45,7 +45,7 @@ Agents must not all independently inspect an unlimited chat history or duplicate
 - Distinguish verified provider data, local mock data, model estimates, and unknown values.
 - Preserve source/provider and freshness metadata when available.
 - Wrap external providers behind adapters; agents must not depend directly on a provider SDK.
-- Provide deterministic mock adapters so local development and tests do not require paid credentials.
+- Production/development application runs must default to real network-backed providers. Mock adapters and fixtures are restricted to automated tests and explicitly isolated evaluation; never use them as travel facts in a user-facing planning run.\n- If a live provider is unavailable, return a clear provider error or an explicit unknown/partial result; never silently fall back to synthetic data.
 - Do not describe mock data as live or verified data.
 - Configure credentials through environment variables. Never commit secrets or real `.env` files.
 
