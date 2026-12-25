@@ -1,0 +1,799 @@
+{
+  "generated_at": "2026-12-25T12:10:19.605665+00:00",
+  "provider": "live",
+  "status": "passed",
+  "weather_date": "2026-12-26",
+  "destinations": [
+    {
+      "destination": "Osaka",
+      "attractions": [
+        {
+          "place_id": "osm:node:4807613479",
+          "name": "あべのハルカス美術館",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": "24, 大阪市",
+          "latitude": 34.6458431,
+          "longitude": 135.5131689,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Tu-Fr 10:00-20:00; Sa-Mo 10:00-18:00; PH 10:00-18:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/4807613479",
+          "retrieved_at": "2026-12-25T12:09:58.138464Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:6549326466",
+          "name": "くすりの道修町資料館",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.6886356,
+          "longitude": 135.5059954,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Sa 10:00-18:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/6549326466",
+          "retrieved_at": "2026-12-25T12:09:58.138464Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1906505143",
+          "name": "キッズプラザ大阪",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": "7, 大阪市",
+          "latitude": 34.7045253,
+          "longitude": 135.5102709,
+          "description": null,
+          "tags": [
+            "主题公园"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Tu-Fr 09:30-17:00; Sa,Su,PH 09:30-19:00; Mo off; Dec 28-Jan 02 off",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1906505143",
+          "retrieved_at": "2026-12-25T12:09:58.136912Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:way:231449189",
+          "name": "国立国際美術館",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": "55, 大阪市",
+          "latitude": 34.6916919,
+          "longitude": 135.4920875,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Sa-Su 10:00-17:00,Tu-Th 10:00-19:00,Fr 10:00-19:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/way/231449189",
+          "retrieved_at": "2026-12-25T12:09:58.138464Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:way:343837388",
+          "name": "大阪中之島美術館",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.692442,
+          "longitude": 135.4912647,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Tu-Su,PH 10:00-17:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/way/343837388",
+          "retrieved_at": "2026-12-25T12:09:58.139823Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:8250113339",
+          "name": "大阪人権博物館",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.6737875,
+          "longitude": 135.4637888,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Fr 10:00-16:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/8250113339",
+          "retrieved_at": "2026-12-25T12:09:58.138464Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:way:493551154",
+          "name": "大阪南港野鳥園",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.6353076,
+          "longitude": 135.400803,
+          "description": null,
+          "tags": [
+            "自然"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su 09:00-17:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/way/493551154",
+          "retrieved_at": "2026-12-25T12:09:58.139823Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:way:34619038",
+          "name": "大阪城",
+          "city": "Osaka",
+          "category": "attraction",
+          "address": "1, 大阪市",
+          "latitude": 34.6873727,
+          "longitude": 135.5258547,
+          "description": "建設者： 豊臣秀吉 建設： 1597年",
+          "tags": [
+            "历史"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": "700",
+          "currency": "JPY",
+          "opening_hours": "Mo-Su 09:00-17:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/way/34619038",
+          "retrieved_at": "2026-12-25T12:09:58.138464Z",
+          "data_origin": "provider"
+        }
+      ],
+      "restaurants": [
+        {
+          "place_id": "osm:node:1671341600",
+          "name": "道乐螃蟹专门店",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": "542-0071",
+          "latitude": 34.6688634,
+          "longitude": 135.5015017,
+          "description": null,
+          "tags": [
+            "美食",
+            "海鲜"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su 11:00-23:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1671341600",
+          "retrieved_at": "2026-12-25T12:09:58.679390Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1629885121",
+          "name": "サイゼリヤ",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": "33, 大阪市",
+          "latitude": 34.6693619,
+          "longitude": 135.4735126,
+          "description": null,
+          "tags": [
+            "美食",
+            "意大利菜"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su,PH 10:00-24:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1629885121",
+          "retrieved_at": "2026-12-25T12:09:58.679390Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1807434526",
+          "name": "サイゼリヤ",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": "8, 大阪市",
+          "latitude": 34.7340159,
+          "longitude": 135.4913311,
+          "description": null,
+          "tags": [
+            "美食",
+            "意大利菜"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "11:00-02:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1807434526",
+          "retrieved_at": "2026-12-25T12:09:58.682640Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1716210142",
+          "name": "マクドナルド",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": "33, 大阪市",
+          "latitude": 34.7061866,
+          "longitude": 135.5913307,
+          "description": null,
+          "tags": [
+            "快餐",
+            "汉堡",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "24/7",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1716210142",
+          "retrieved_at": "2026-12-25T12:09:58.679390Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1629885052",
+          "name": "CoCo壱番屋",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.6694339,
+          "longitude": 135.4734023,
+          "description": null,
+          "tags": [
+            "快餐",
+            "日本料理",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su,PH 11:00-22:30",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1629885052",
+          "retrieved_at": "2026-12-25T12:09:58.679390Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1807434521",
+          "name": "CoCo壱番屋",
+          "city": "Osaka",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.7333003,
+          "longitude": 135.485524,
+          "description": "Uber Eats 11:00-20:00 対応。",
+          "tags": [
+            "美食",
+            "curry",
+            "日本料理"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "11:00-23:30",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1807434521",
+          "retrieved_at": "2026-12-25T12:09:58.682640Z",
+          "data_origin": "provider"
+        }
+      ],
+      "weather": [
+        {
+          "location": "Osaka",
+          "date": "2026-12-26",
+          "condition": "小毛毛雨",
+          "min_temperature_c": 1.6,
+          "max_temperature_c": 7.4,
+          "precipitation_probability": 81,
+          "source_name": "Open-Meteo forecast API",
+          "source_url": "https://api.open-meteo.com/v1/forecast",
+          "retrieved_at": "2026-12-25T12:10:00.280930Z",
+          "data_origin": "provider",
+          "notes": "Open-Meteo 预报/近期观测数据（非官方气象预警）。"
+        }
+      ],
+      "destination_info": [
+        {
+          "destination": "Osaka",
+          "summary": "Osaka (大阪市, Ōsaka-shi; [oːsaka(ꜜɕi)] ) is a designated city in the Kansai region of Honshu in Japan. It is the capital of and most populous city in Osaka Prefecture, and the third-most populous city proper in Japan, following the special wards of Tokyo and Yokohama. With an estimated population of 2.8 million as of October 1, 2025 and a population density of about 12,505 people per square kilometer, it is the largest component of the Keihanshin metropolitan area, the second-largest metropolitan area in Japan and the 10th-largest urban area in the world with more than 19 million inhabitants.\nOsaka was traditionally considered Japan's economic hub. By the Kofun period (300–538) it had developed into an important regional port, and in the seventh and eighth centuries it served briefly as the imperial capital. Osaka continued to flourish during the Edo period (1603–1867) and became known as a center of Japanese culture. Following the Meiji Restoration, it greatly expanded in size and underwent rapid industrialization. This  accelerated population growth throughout the following decades, and Osaka was the industrial hub in the Meiji and Taishō eras. It made contributions to redevelopment, urban planning and zoning standards in the postwar period, and developed rapidly as one of the major financial centers in the Keihanshin Metropolitan Area.\nOsaka is a major financial center of Japan and is recognized as one of its most multicultural and cosmopolitan cities. It is home to the Osak",
+          "query": null,
+          "source_name": "Wikipedia (English)",
+          "source_url": "https://en.wikipedia.org/wiki/Osaka",
+          "retrieved_at": "2026-12-25T12:10:02.810662Z",
+          "data_origin": "provider"
+        }
+      ],
+      "routes": [
+        {
+          "origin_name": "あべのハルカス美術館",
+          "destination_name": "くすりの道修町資料館",
+          "mode": "walking",
+          "distance_km": "5.45",
+          "duration_minutes": 73,
+          "estimated_cost": null,
+          "currency": null,
+          "available": true,
+          "notes": "Distance and duration from OSM open routing; fares/tickets are not included.",
+          "source_name": "OpenStreetMap Routing (routing.openstreetmap.de)",
+          "source_url": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/135.513169,34.645843;135.505995,34.688636",
+          "retrieved_at": "2026-12-25T12:10:02.810662Z",
+          "data_origin": "provider"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "destination": "Kyoto",
+      "attractions": [
+        {
+          "place_id": "osm:relation:5333011",
+          "name": "京都タワー",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9875558,
+          "longitude": 135.7593285,
+          "description": null,
+          "tags": [
+            "景点"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su 10:00-21:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/relation/5333011",
+          "retrieved_at": "2026-12-25T12:10:09.324793Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:1494857741",
+          "name": "京都观光塔",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9875524,
+          "longitude": 135.7593295,
+          "description": null,
+          "tags": [
+            "观景"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Su 10:00-21:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/1494857741",
+          "retrieved_at": "2026-12-25T12:10:09.324793Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:12189692816",
+          "name": "8620型　蒸気機関車",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9891904,
+          "longitude": 135.7590947,
+          "description": null,
+          "tags": [
+            "艺术"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/12189692816",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:12189675719",
+          "name": "シナリー金沢翔子美術館",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9890921,
+          "longitude": 135.7594822,
+          "description": null,
+          "tags": [
+            "博物馆"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/12189675719",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:14145368553",
+          "name": "京都駅 駅スタンプ",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9852308,
+          "longitude": 135.758439,
+          "description": null,
+          "tags": [
+            "景点"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/14145368553",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:7200564759",
+          "name": "伊東甲子太郎外数名殉難之跡",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9880962,
+          "longitude": 135.7538873,
+          "description": null,
+          "tags": [
+            "历史"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/7200564759",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:12204906081",
+          "name": "崇仁船鉾",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9874209,
+          "longitude": 135.7628269,
+          "description": null,
+          "tags": [
+            "艺术"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/12204906081",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:4487849693",
+          "name": "嵯峨野トロッコ列車　DE10",
+          "city": "Kyoto",
+          "category": "attraction",
+          "address": null,
+          "latitude": 34.9863288,
+          "longitude": 135.7542667,
+          "description": null,
+          "tags": [
+            "艺术"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": null,
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/4487849693",
+          "retrieved_at": "2026-12-25T12:10:11.391105Z",
+          "data_origin": "provider"
+        }
+      ],
+      "restaurants": [
+        {
+          "place_id": "osm:node:11332149669",
+          "name": "Coyote",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.9863936,
+          "longitude": 135.7554041,
+          "description": null,
+          "tags": [
+            "咖啡",
+            "breakfast",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Tu-Su 08:30-17:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/11332149669",
+          "retrieved_at": "2026-12-25T12:10:12.633293Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:14253567996",
+          "name": "Kyoto Wagyu Yaero",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": "Shimogyo-ku",
+          "latitude": 34.9874363,
+          "longitude": 135.7583883,
+          "description": null,
+          "tags": [
+            "美食",
+            "日本料理"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "11:00-22:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/14253567996",
+          "retrieved_at": "2026-12-25T12:10:12.634366Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:12557509581",
+          "name": "Omofu",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.9839019,
+          "longitude": 135.7563754,
+          "description": null,
+          "tags": [
+            "咖啡",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "07:00-22:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/12557509581",
+          "retrieved_at": "2026-12-25T12:10:12.634366Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:6611206372",
+          "name": "Pâtisserie & Cafe Del’immo KYOTO",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": "京都市",
+          "latitude": 34.9854303,
+          "longitude": 135.758084,
+          "description": null,
+          "tags": [
+            "咖啡",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Fr 10:00-22:00, Sa-Su 08:00-22:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/6611206372",
+          "retrieved_at": "2026-12-25T12:10:12.631986Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:12557509578",
+          "name": "Ronde",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.9840293,
+          "longitude": 135.7563662,
+          "description": null,
+          "tags": [
+            "美食",
+            "american",
+            "甜品",
+            "咖啡"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "Mo-Fr 11:30-15:00,17:00-22:00; Sa-Su 11:30-22:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/12557509578",
+          "retrieved_at": "2026-12-25T12:10:12.634366Z",
+          "data_origin": "provider"
+        },
+        {
+          "place_id": "osm:node:4391139784",
+          "name": "イノダコーヒ",
+          "city": "Kyoto",
+          "category": "restaurant",
+          "address": null,
+          "latitude": 34.9844896,
+          "longitude": 135.7594466,
+          "description": null,
+          "tags": [
+            "咖啡",
+            "美食"
+          ],
+          "estimated_visit_duration_minutes": null,
+          "estimated_cost": null,
+          "currency": null,
+          "opening_hours": "08:00-20:00",
+          "rating": null,
+          "source_name": "OpenStreetMap (Overpass API)",
+          "source_url": "https://www.openstreetmap.org/node/4391139784",
+          "retrieved_at": "2026-12-25T12:10:12.629624Z",
+          "data_origin": "provider"
+        }
+      ],
+      "weather": [
+        {
+          "location": "Kyoto",
+          "date": "2026-12-26",
+          "condition": "大毛毛雨",
+          "min_temperature_c": 0.2,
+          "max_temperature_c": 7.3,
+          "precipitation_probability": 92,
+          "source_name": "Open-Meteo forecast API",
+          "source_url": "https://api.open-meteo.com/v1/forecast",
+          "retrieved_at": "2026-12-25T12:10:14.155374Z",
+          "data_origin": "provider",
+          "notes": "Open-Meteo 预报/近期观测数据（非官方气象预警）。"
+        }
+      ],
+      "destination_info": [
+        {
+          "destination": "Kyoto",
+          "summary": "京都（日语：／きょうと，罗马化：Kyōto）是位于日本近畿地方的都市，约等同于今日京都市的市中心区域。其历史起于8世纪建立的“平安京”，于794年起被定为日本首都，此后发展成为日本中古及近世重要的政治与文化中心，至1869年迁都东京为止。历经千年的发展，京都与东京并列为现今日本最具代表性的文化橱窗。\n在平安时代之前，飞鸟京和恭仁京等故都称为京都，平安京则是在平安时代后才定为都城，曾同时被称为“京”或“京都”。此后，曾依次被称为“京之都”（きょうのみやこ）、“京”（きょう）。京都最后成为平安京的固有名称被沿用下来。建都之时曾被称为“北京”、“北都”，相对于被称为“南京”或“南都”的奈良（平城京）。",
+          "query": null,
+          "source_name": "Wikipedia (Chinese)",
+          "source_url": "https://zh.wikipedia.org/wiki/%E4%BA%AC%E9%83%BD",
+          "retrieved_at": "2026-12-25T12:10:16.393907Z",
+          "data_origin": "provider"
+        }
+      ],
+      "routes": [
+        {
+          "origin_name": "京都タワー",
+          "destination_name": "京都观光塔",
+          "mode": "walking",
+          "distance_km": "0.0",
+          "duration_minutes": 1,
+          "estimated_cost": null,
+          "currency": null,
+          "available": true,
+          "notes": "Distance and duration from OSM open routing; fares/tickets are not included.",
+          "source_name": "OpenStreetMap Routing (routing.openstreetmap.de)",
+          "source_url": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/135.759329,34.987556;135.759330,34.987552",
+          "retrieved_at": "2026-12-25T12:10:16.393907Z",
+          "data_origin": "provider"
+        }
+      ],
+      "errors": []
+    }
+  ],
+  "quality_summary": {
+    "destination_count": 2,
+    "destinations_with_attractions": 2,
+    "destinations_with_restaurants": 2,
+    "destinations_with_weather": 2,
+    "destinations_with_destination_info": 2,
+    "place_count": 28,
+    "unique_place_count": 28,
+    "duplicate_place_count": 0,
+    "duplicate_place_rate": 0.0,
+    "price_missing_count": 27,
+    "price_missing_rate": 0.9643,
+    "opening_hours_missing_count": 6,
+    "opening_hours_missing_rate": 0.2143,
+    "coordinates_missing_count": 0,
+    "coordinates_missing_rate": 0.0,
+    "routes_checked": 2,
+    "routes_available": 2,
+    "routes_unavailable": 0,
+    "source_counts": {
+      "OpenStreetMap (Overpass API)": 28,
+      "Open-Meteo forecast API": 2,
+      "Wikipedia (English)": 1,
+      "OpenStreetMap Routing (routing.openstreetmap.de)": 2,
+      "Wikipedia (Chinese)": 1
+    }
+  },
+  "cache_stats": {
+    "geocode": {
+      "hits": 5,
+      "misses": 2,
+      "expired": 0,
+      "entries": 2
+    },
+    "place": {
+      "hits": 6,
+      "misses": 538,
+      "expired": 0,
+      "entries": 538
+    },
+    "overpass": {
+      "hits": 0,
+      "misses": 4,
+      "expired": 0,
+      "entries": 4
+    },
+    "overpass_raw": {
+      "hits": 0,
+      "misses": 5,
+      "expired": 0,
+      "entries": 5
+    }
+  },
+  "errors": [],
+  "warnings": []
+}
