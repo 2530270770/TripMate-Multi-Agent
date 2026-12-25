@@ -29,11 +29,11 @@ from app.storage.checkpoint import create_checkpointer
 def demo_request() -> TravelRequest:
     return TravelRequest(
         destinations=["Osaka", "Kyoto"],
-        start_date=date(2026, 5, 1),
-        end_date=date(2026, 5, 5),
+        start_date=date(2026, 12, 28),
+        end_date=date(2027, 1, 1),
         travelers=2,
-        total_budget=Decimal("8000"),
-        currency="CNY",
+        total_budget=Decimal("80000"),
+        currency="JPY",
         budget_basis=BudgetBasis.PER_PERSON,
         interests=["动漫", "美食", "自然", "历史"],
         travel_pace=TravelPace.RELAXED,
