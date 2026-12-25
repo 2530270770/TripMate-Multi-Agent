@@ -139,6 +139,58 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+_MISSING = object()
+
+
+class _TTLCache:
+    """Small process-local TTL cache with observable hit/miss/expiry counters."""
+
+    def __init__(self, ttl_seconds: float) -> None:
+        self.ttl_seconds = ttl_seconds
+        self._items: dict[Any, tuple[float, Any]] = {}
+        self.hits = 0
+        self.misses = 0
+        self.expired = 0
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        item = self._items.get(key)
+        if item is None:
+            self.misses += 1
+            return default
+        expires_at, value = item
+        if time.monotonic() >= expires_at:
+            del self._items[key]
+            self.expired += 1
+            self.misses += 1
+            return default
+        self.hits += 1
+        return value
+
+    def set(self, key: Any, value: Any, *, ttl_seconds: float | None = None) -> None:
+        ttl = self.ttl_seconds if ttl_seconds is None else ttl_seconds
+        self._items[key] = (time.monotonic() + ttl, value)
+
+    def setdefault(self, key: Any, value: Any) -> Any:
+        existing = self.get(key, _MISSING)
+        if existing is _MISSING:
+            self.set(key, value)
+            return value
+        return existing
+
+    def values(self) -> list[Any]:
+        return [
+            value
+            for key in list(self._items)
+            if (value := self.get(key, _MISSING)) is not _MISSING
+        ]
+
+    def __len__(self) -> int:
+        return sum(
+            1 for key in list(self._items)
+            if self.get(key, _MISSING) is not _MISSING
+        )
+
+
 def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(value for value in values if value))
 
@@ -239,12 +291,30 @@ class LiveOpenDataProvider:
     def __init__(self, settings: Settings, *, http_client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
         self._http_client = http_client
-        self._geocode_cache: dict[str, dict[str, Any] | None] = {}
-        self._place_cache: dict[str, Place] = {}
-        self._overpass_cache: dict[tuple[str, str], list[Place]] = {}
-        self._overpass_raw_cache: dict[tuple[str, str, bool], list[Place]] = {}
+        self._geocode_cache = _TTLCache(settings.live_geocode_cache_ttl_seconds)
+        self._place_cache = _TTLCache(settings.live_place_cache_ttl_seconds)
+        self._overpass_cache = _TTLCache(settings.live_overpass_cache_ttl_seconds)
+        self._overpass_raw_cache = _TTLCache(settings.live_overpass_cache_ttl_seconds)
         self._nominatim_lock = asyncio.Lock()
         self._last_nominatim = 0.0
+
+    @property
+    def cache_stats(self) -> dict[str, dict[str, int]]:
+        """Return process-local cache counters; no cached travel data is exposed."""
+        return {
+            name: {
+                "hits": cache.hits,
+                "misses": cache.misses,
+                "expired": cache.expired,
+                "entries": len(cache),
+            }
+            for name, cache in (
+                ("geocode", self._geocode_cache),
+                ("place", self._place_cache),
+                ("overpass", self._overpass_cache),
+                ("overpass_raw", self._overpass_raw_cache),
+            )
+        }
 
     # ------------------------------------------------------------------ HTTP
     async def _request_json(
@@ -338,8 +408,9 @@ class LiveOpenDataProvider:
     # ------------------------------------------------------------------ geocoding
     async def _geocode(self, destination: str) -> dict[str, Any] | None:
         key = destination.strip().lower()
-        if key in self._geocode_cache:
-            return self._geocode_cache[key]
+        cached = self._geocode_cache.get(key, _MISSING)
+        if cached is not _MISSING:
+            return cached
         try:
             data = await self._nominatim_get(
                 "/search",
@@ -378,7 +449,12 @@ class LiveOpenDataProvider:
                     "display_name": item.get("display_name") or destination,
                     "name": item.get("name") or destination,
                 }
-        self._geocode_cache[key] = result
+        ttl = (
+            self.settings.live_geocode_cache_ttl_seconds
+            if result is not None
+            else self.settings.live_negative_cache_ttl_seconds
+        )
+        self._geocode_cache.set(key, result, ttl_seconds=ttl)
         return result
 
     # ------------------------------------------------------------------ OSM places
@@ -484,11 +560,14 @@ class LiveOpenDataProvider:
         self, destination: str, kind: str, notable_only: bool
     ) -> list[Place]:
         key = (destination.strip().lower(), kind, notable_only)
-        if key in self._overpass_raw_cache:
-            return self._overpass_raw_cache[key]
+        cached = self._overpass_raw_cache.get(key, _MISSING)
+        if cached is not _MISSING:
+            return cached
         geo = await self._geocode(destination)
         if geo is None:
-            self._overpass_raw_cache[key] = []
+            self._overpass_raw_cache.set(
+                key, [], ttl_seconds=self.settings.live_negative_cache_ttl_seconds
+            )
             return []
         data = await self._overpass_post(self._overpass_query(geo["bbox"], kind, notable_only))
         if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
@@ -498,7 +577,9 @@ class LiveOpenDataProvider:
             remark = str(data.get("remark") or "").lower()
             if remark and ("timed out" in remark or "error" in remark):
                 raise ProviderUnavailableError("OpenStreetMap Overpass API reported a query error.")
-            self._overpass_raw_cache[key] = []
+            self._overpass_raw_cache.set(
+                key, [], ttl_seconds=self.settings.live_negative_cache_ttl_seconds
+            )
             return []
         ranked: list[tuple[int, str, Place]] = []
         seen: set[str] = set()
@@ -512,13 +593,22 @@ class LiveOpenDataProvider:
             ranked.append((_notability(element.get("tags") or {}), place.name, place))
         ranked.sort(key=lambda item: (-item[0], item[1]))
         places = [item[2] for item in ranked]
-        self._overpass_raw_cache[key] = places
+        self._overpass_raw_cache.set(
+            key,
+            places,
+            ttl_seconds=(
+                self.settings.live_overpass_cache_ttl_seconds
+                if places
+                else self.settings.live_negative_cache_ttl_seconds
+            ),
+        )
         return places
 
     async def _fetch_places(self, destination: str, kind: str) -> list[Place]:
         key = (destination.strip().lower(), kind)
-        if key in self._overpass_cache:
-            return self._overpass_cache[key]
+        cached = self._overpass_cache.get(key, _MISSING)
+        if cached is not _MISSING:
+            return cached
         if kind == "attraction":
             places = await self._fetch_overpass(destination, kind, notable_only=True)
             if len(places) < 8:
@@ -527,7 +617,15 @@ class LiveOpenDataProvider:
                 places = [*places, *[place for place in general if place.place_id not in seen]]
         else:
             places = await self._fetch_overpass(destination, kind, notable_only=False)
-        self._overpass_cache[key] = places
+        self._overpass_cache.set(
+            key,
+            places,
+            ttl_seconds=(
+                self.settings.live_overpass_cache_ttl_seconds
+                if places
+                else self.settings.live_negative_cache_ttl_seconds
+            ),
+        )
         return places
 
     @staticmethod
