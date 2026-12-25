@@ -11,7 +11,7 @@
 - 新增 SSE 游标/队列溢出测试。
 - 新增 GitHub Actions CI：Python 3.11/3.12 矩阵，锁文件安装依赖，执行 compileall 与离线 pytest；CI 显式使用 Mock Provider，不依赖外部旅行数据服务或 API Key。
 
-本轮代码已推送到 `fix/live-data-default`。**本轮新增测试与 CI 尚待实际运行验证**；不能将提交视为测试通过。验证命令：
+本轮代码已推送到 `fix/live-data-default`。GitHub Actions CI 已在 Python 3.11 与 3.12 两个环境完成：依赖安装、compileall 均通过，完整离线测试均为 **155 passed**。CI 显式只固定 `LLM_PROVIDER=mock`，不覆盖 `TOOL_PROVIDER` 默认值，因此默认 live 配置测试也会真实执行。验证命令：
 
 ```bash
 uv run python -m compileall -q app eval tests
