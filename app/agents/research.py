@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pydantic import BaseModel, Field, ValidationError
 
 from app.agents.base import make_run_id
@@ -57,17 +58,32 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
     destination_info: list[DestinationInfo] = []
     routes: list[RouteEstimate] = []
     warnings: list[str] = []
-    seen_places: set[str] = set()
+    seen_places: set[tuple[str, str, str, str]] = set()
     seen_weather: set[tuple[str, str]] = set()
     seen_info: set[tuple[str, str]] = set()
     seen_routes: set[tuple[str, str, str]] = set()
 
+    def place_identity(place: Place) -> tuple[str, str, str, str]:
+        # Provider IDs are primary. When two OSM objects describe the same
+        # named place at the same address, collapse the duplicate as well.
+        if place.address:
+            normalize = lambda value: re.sub(r"\\W+", "", value.casefold())
+            from app.services.cities import canonical_city
+            return (
+                "address",
+                canonical_city(place.city).casefold(),
+                normalize(place.name),
+                normalize(place.address),
+            )
+        return ("id", place.place_id, "", "")
+
     for branch in branches:
         warnings.extend(branch.warnings)
         for place in branch.places:
-            if place.place_id in seen_places:
+            identity = place_identity(place)
+            if identity in seen_places:
                 continue
-            seen_places.add(place.place_id)
+            seen_places.add(identity)
             if branch.branch == "restaurants" or place.category == "restaurant":
                 restaurants.append(place)
             else:
