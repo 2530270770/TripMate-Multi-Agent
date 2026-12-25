@@ -476,6 +476,41 @@ def assemble_plan(
         )
         daily_itineraries.append(daily)
 
+    # A multi-city itinerary must disclose whether an actual intercity route was researched.
+    ordered_cities: list[str] = []
+    for day in sorted(daily_itineraries, key=lambda value: value.date):
+        if not ordered_cities or not city_matches(ordered_cities[-1], day.city):
+            ordered_cities.append(day.city)
+    for origin_city, destination_city in zip(ordered_cities, ordered_cities[1:]):
+        route = next(
+            (
+                item
+                for item in research.routes
+                if item.available
+                and (
+                    (city_matches(origin_city, item.origin_name) and city_matches(destination_city, item.destination_name))
+                    or (city_matches(destination_city, item.origin_name) and city_matches(origin_city, item.destination_name))
+                )
+            ),
+            None,
+        )
+        if route is None:
+            warnings.append(
+                f"未找到 {origin_city} → {destination_city} 的可用城际路线数据；"
+                "城际交通时间与费用未核实，也未计入预算。"
+            )
+        else:
+            if route.duration_minutes is None:
+                warnings.append(f"{origin_city} → {destination_city} 的城际路线缺少行程时间数据。")
+            if route.estimated_cost is None or route.currency != request.currency:
+                warnings.append(
+                    f"{origin_city} → {destination_city} 的城际交通费用缺失或币种不匹配，未计入预算。"
+                )
+            warnings.append(
+                f"已检索 {origin_city} → {destination_city} 城际路线（{route.source_name}），"
+                "但当前行程未生成城际交通时段，需在出行前确认班次与耗时。"
+            )
+
     has_mock_data = any(
         source.data_origin is DataOrigin.MOCK for source in research.provenance(used_places)
     )
