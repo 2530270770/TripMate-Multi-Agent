@@ -388,6 +388,30 @@ def _cost_category(place: Place) -> CostCategory:
     return CostCategory.OTHER
 
 
+def _research_quality_summary(request: TravelRequest, research: ResearchBundle) -> str:
+    """Describe evidence completeness without turning missing fields into facts."""
+    unique_places = {place.place_id: place for place in research.places}
+    places = list(unique_places.values())
+    covered_destinations = sum(
+        any(city_matches(destination, place.city) for place in places)
+        for destination in request.destinations
+    )
+    total_places = len(places)
+    missing_prices = sum(place.estimated_cost is None for place in places)
+    missing_hours = sum(place.opening_hours is None for place in places)
+    missing_coordinates = sum(
+        place.latitude is None or place.longitude is None for place in places
+    )
+    available_routes = sum(route.available for route in research.routes)
+    return (
+        f"调研质量摘要：地点候选 {total_places} 个，目的地覆盖 "
+        f"{covered_destinations}/{len(request.destinations)}；"
+        f"价格缺失 {missing_prices}/{total_places}，开放时间缺失 "
+        f"{missing_hours}/{total_places}，坐标缺失 {missing_coordinates}/{total_places}；"
+        f"路线可用 {available_routes}/{len(research.routes)} 条（仅统计已查询路线）。"
+    )
+
+
 def assemble_plan(
     draft: PlanDraft,
     request: TravelRequest,
@@ -399,7 +423,11 @@ def assemble_plan(
 ) -> TravelPlan:
     """Turn a validated draft into a TravelPlan with code-computed costs and provenance."""
     lookup = research.place_lookup()
-    warnings: list[str] = [*research.warnings, *draft.warnings]
+    warnings: list[str] = [
+        *research.warnings,
+        *draft.warnings,
+        _research_quality_summary(request, research),
+    ]
     used_places: list[Place] = []
     used_ids: set[str] = set()
     transport_estimated = False
