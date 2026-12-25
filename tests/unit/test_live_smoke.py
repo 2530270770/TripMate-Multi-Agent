@@ -36,7 +36,7 @@ def test_live_smoke_quality_summary_reports_missing_fields_and_duplicates():
         ],
         "weather": [{"source_name": "Open-Meteo"}],
         "destination_info": [{"source_name": "Wikipedia"}],
-        "routes": [{"source_name": "OSRM"}],
+        "routes": [{"source_name": "OSRM", "available": True}],
     }
 
     summary = build_quality_summary([city])
