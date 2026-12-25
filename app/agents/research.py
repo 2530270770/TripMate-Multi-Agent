@@ -81,6 +81,7 @@ def merge_research_branches(branches: list[ResearchBranchResult]) -> ResearchBun
                     _normalize_place_text(place.address),
                 ))
             if identities & seen_places:
+                seen_places.update(identities)
                 continue
             seen_places.update(identities)
             if branch.branch == "restaurants" or place.category == "restaurant":
