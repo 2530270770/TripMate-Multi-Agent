@@ -70,6 +70,7 @@ async def test_compose_and_assemble_multi_city():
     assert plan.request == request
     assert any("Mock" in warning for warning in plan.warnings)
     assert any("住宿" in warning for warning in plan.warnings)
+    assert any("城际路线数据" in warning for warning in plan.warnings)
     assert plan.provenance and any(ref.kind == "place" for ref in plan.provenance)
     assert any(ref.kind == "weather" for ref in plan.provenance)
 
