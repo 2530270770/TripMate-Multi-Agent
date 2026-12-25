@@ -491,9 +491,11 @@ class LiveOpenDataProvider:
             self._overpass_raw_cache[key] = []
             return []
         data = await self._overpass_post(self._overpass_query(geo["bbox"], kind, notable_only))
-        elements = data.get("elements") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
+            raise ProviderError("OpenStreetMap Overpass API returned an invalid response.")
+        elements = data["elements"]
         if not elements:
-            remark = str((data or {}).get("remark") or "").lower() if isinstance(data, dict) else ""
+            remark = str(data.get("remark") or "").lower()
             if remark and ("timed out" in remark or "error" in remark):
                 raise ProviderUnavailableError("OpenStreetMap Overpass API reported a query error.")
             self._overpass_raw_cache[key] = []
@@ -606,9 +608,9 @@ class LiveOpenDataProvider:
             },
         )
         daily_data = data.get("daily") if isinstance(data, dict) else None
-        if not isinstance(daily_data, dict):
-            return []
-        times = daily_data.get("time") or []
+        if not isinstance(daily_data, dict) or not isinstance(daily_data.get("time"), list):
+            raise ProviderError("Open-Meteo returned an invalid daily weather response.")
+        times = daily_data["time"]
         results: list[WeatherInfo] = []
         for index, day_text in enumerate(times):
             try:
