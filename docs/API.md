@@ -109,6 +109,7 @@
 响应 `text/event-stream`，每个事件：
 
 ```text
+id: 12
 event: plan_created
 data: {"event_id": 12, "trip_id": "...", "type": "plan_created", "message": "Plan version 1 created", "agent": "planner", "data": {"plan_version": 1}, "timestamp": "..."}
 ```
