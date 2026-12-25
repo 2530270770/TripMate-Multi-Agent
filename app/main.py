@@ -71,7 +71,7 @@ def create_app(
         description=(
             "Multi-agent trip planning with LangGraph, deterministic validation, "
             "bounded replanning, checkpoint/resume, and SQLite persistence. "
-            "Default Mock mode uses synthetic data; see docs for provenance labels."
+            "Travel research defaults to live open-data providers; source provenance and unavailable facts are exposed explicitly."
         ),
         lifespan=lifespan,
     )
