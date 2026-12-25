@@ -15,7 +15,12 @@ async def test_full_mock_evaluation_dataset_meets_expectations(tmp_path):
     assert results["config"]["llm_provider"] == "mock"
     assert results["config"]["tool_provider"] == "mock"
     assert results["dataset"]["executed_cases"] == 10
-    assert all(case["success"] for case in results["cases"])
+    failures = [
+        f"{case['id']}: {case['failures']}"
+        for case in results["cases"]
+        if not case["success"]
+    ]
+    assert not failures, "Evaluation cases failed:\\n" + "\\n".join(failures)
     assert results["metrics"]["task_completion_rate"] == 1.0
     assert results["metrics"]["constraint_satisfaction_rate"] == 0.8
     assert results["metrics"]["budget_violation_rate"] == 0.1
