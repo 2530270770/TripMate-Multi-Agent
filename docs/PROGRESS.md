@@ -1,5 +1,24 @@
 # TripMate 里程碑进度
 
+## M7 — Post-M6 reliability hardening（进行中）
+
+本轮在不改变主工作流架构的前提下，补强事件流交付与自动化质量门禁：
+
+- SSE frame 增加标准 `id:` 字段；客户端可用 `Last-Event-ID` 恢复，显式 `after_id` 查询参数优先。
+- EventBus 订阅队列设置容量上限（默认 256）；慢客户端导致队列溢出时发出回放标记，由 SSE 消费端从 SQLite 事件日志补发，避免无界内存增长与静默丢失。
+- 活跃 SSE 连接每 15 秒发送注释心跳；事件仍以 SQLite 为持久化事实源，EventBus 仅负责单进程实时通知。
+- 修正文档：旅行数据默认 live、LLM 默认 mock 两项配置彼此独立；明确目的地数量超过旅行天数时生成 best-effort 草稿，但最终审核仍将未覆盖目的地判为 ERROR。
+- 新增 SSE 游标/队列溢出测试。
+- 新增 GitHub Actions CI：Python 3.11/3.12 矩阵，锁文件安装依赖，执行 compileall 与离线 pytest；CI 显式使用 Mock Provider，不依赖外部旅行数据服务或 API Key。
+
+本轮代码已推送到 `fix/live-data-default`。**本轮新增测试与 CI 尚待实际运行验证**；不能将提交视为测试通过。验证命令：
+
+```bash
+uv run python -m compileall -q app eval tests
+uv run pytest -q
+```
+
+
 本文件记录每个里程碑的实际实现、验证命令与结果。规格见 [DEVELOPMENT_SPEC.md](DEVELOPMENT_SPEC.md)。
 
 ## M1 — Foundation and Single-Agent MVP（已完成）
