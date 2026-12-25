@@ -253,7 +253,7 @@ docs/                  # 架构、API、Harness、可靠性、评估、演示与
 
 - 真实数据源为公开众包/开放服务（OSM、Open-Meteo、OSRM、Wikipedia），存在覆盖不全、价格/评分/时长缺失、限流与延迟；不提供 SLA。详见 [docs/LIVE.md](docs/LIVE.md)。
 - 真实模式不做汇率换算、本地交通费用估算和 `transit` 路线；预算/费用只能基于数据中已知的价格。
-- 默认 Mock LLM 是确定性演示实现；真实 LLM（OpenAI 兼容）质量未经自动评估，需自行配置端点与密钥；真实模式需要支持 tool calling 的模型。
+- 默认 LLM Provider 仍为 Mock（仅用于本地流程演示，不提供真实语言理解质量）；真实 LLM（OpenAI 兼容）质量未经自动评估，需自行配置端点与密钥；真实模式需要支持 tool calling 的模型。
 - `POST /api/trips`、`PATCH`、`resume` 为同步执行到完成/暂停，无后台任务队列；SSE 对已有 trip 主要用于事件回放，`follow=true` 可跟踪并发运行。
 - EventBus 与 SQLite 仓储面向单进程演示；多实例部署、跨进程事件与并发写扩展不在当前范围。
 - 仅存储已完成的最终计划版本；待确认或被拒绝的中间计划不写入版本历史（保留在接口响应/工作流线程中）。
