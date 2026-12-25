@@ -488,8 +488,14 @@ def assemble_plan(
                 for item in research.routes
                 if item.available
                 and (
-                    (city_matches(origin_city, item.origin_name) and city_matches(destination_city, item.destination_name))
-                    or (city_matches(destination_city, item.origin_name) and city_matches(origin_city, item.destination_name))
+                    (
+                        city_matches(origin_city, item.origin_name)
+                        and city_matches(destination_city, item.destination_name)
+                    )
+                    or (
+                        city_matches(destination_city, item.origin_name)
+                        and city_matches(origin_city, item.destination_name)
+                    )
                 )
             ),
             None,
