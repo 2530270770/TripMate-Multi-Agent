@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     wikipedia_url: str = "https://zh.wikipedia.org/w/api.php"
     wikipedia_fallback_url: str = "https://en.wikipedia.org/w/api.php"
     # Wikimedia requires a User-Agent with contact info; replace the local URL for public deployments.
-    live_user_agent: str = "TripMate/0.6 (self-hosted open-data travel planner; https://localhost/tripmate) httpx/0.28"
+    live_user_agent: str = "TripMate/0.6 (https://github.com/2530270770/TripMate-Multi-Agent) httpx/0.28"
     live_http_timeout_seconds: float = Field(default=25.0, gt=0, le=120)
     nominatim_min_interval_seconds: float = Field(default=1.1, ge=0, le=10)
 
