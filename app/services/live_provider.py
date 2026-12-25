@@ -22,7 +22,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -337,6 +337,7 @@ class LiveOpenDataProvider:
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             **(headers or {}),
         }
+        host = urlsplit(url).hostname or "unknown host"
         try:
             if self._http_client is not None:
                 if method == "POST":
@@ -354,17 +355,27 @@ class LiveOpenDataProvider:
                     else:
                         response = await client.get(url, params=params, headers=request_headers)
         except httpx.TimeoutException as exc:
-            raise ProviderTimeoutError(f"Open-data request timed out ({type(exc).__name__}).") from exc
+            detail = str(exc).strip() or "no additional details"
+            raise ProviderTimeoutError(
+                f"Open-data request to {host} timed out ({type(exc).__name__}): {detail}"
+            ) from exc
         except httpx.HTTPError as exc:
-            raise ProviderUnavailableError(f"Open-data request failed ({type(exc).__name__}).") from exc
+            detail = str(exc).strip() or "no additional details"
+            raise ProviderUnavailableError(
+                f"Open-data request to {host} failed ({type(exc).__name__}): {detail}"
+            ) from exc
         if response.status_code == 429 or response.status_code >= 500:
-            raise ProviderUnavailableError(f"Open-data service returned HTTP {response.status_code}.")
+            raise ProviderUnavailableError(
+                f"Open-data service {host} returned HTTP {response.status_code}."
+            )
         if response.status_code >= 400:
-            raise ProviderError(f"Open-data service rejected the request (HTTP {response.status_code}).")
+            raise ProviderError(
+                f"Open-data service {host} rejected the request (HTTP {response.status_code})."
+            )
         try:
             return response.json()
         except ValueError as exc:
-            raise ProviderError("Open-data service returned invalid JSON.") from exc
+            raise ProviderError(f"Open-data service {host} returned invalid JSON.") from exc
 
     async def _get_json(
         self,
@@ -374,7 +385,7 @@ class LiveOpenDataProvider:
         headers: dict[str, str] | None = None,
         retry: bool = True,
     ) -> Any:
-        attempts = 2 if retry and self._http_client is None else 1
+        attempts = 2 if retry else 1
         for attempt in range(attempts):
             try:
                 return await self._request_json("GET", url, params=params, headers=headers)
@@ -388,7 +399,7 @@ class LiveOpenDataProvider:
         return await self._request_json("POST", url, data=data)
 
     async def _nominatim_get(self, path: str, params: dict[str, Any]) -> Any:
-        attempts = 2 if self._http_client is None else 1
+        attempts = 2
         for attempt in range(attempts):
             async with self._nominatim_lock:
                 wait = self.settings.nominatim_min_interval_seconds - (
