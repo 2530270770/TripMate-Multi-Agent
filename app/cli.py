@@ -2,8 +2,8 @@
 
 Examples:
     uv run python -m app.cli demo
-    uv run python -m app.cli plan "2026-05-01 到 2026-05-05 去大阪、京都旅行，2人，人均预算8000元，喜欢动漫、美食、自然、历史，行程轻松一点"
-    uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算8000元，喜欢美食"
+    uv run python -m app.cli plan "2026-12-28 到 2027-01-01 去大阪、京都旅行，2人，人均预算80000日元，喜欢动漫、美食、自然、历史，行程轻松一点"
+    uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算80000日元，喜欢美食"
 """
 
 from __future__ import annotations
