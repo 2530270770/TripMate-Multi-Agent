@@ -121,3 +121,41 @@ uv run pytest
 
 - 尚未提供 HTTP API、SQLite 计划仓储、SSE 与 UI（M5 实现）；CLI 计划不落库。
 - 确认/澄清中断依赖 Checkpointer；未配置 Checkpointer 时澄清会结束本次运行并返回问题，确认会被跳过（API/CLI 始终配置 Checkpointer）。
+
+## M5 — API, Persistence, and UI（已完成）
+
+实现内容：
+
+- `app/storage/repository.py`：SQLite `trips` / `trip_versions` / `trip_events` 表；线程安全的仓储 API（创建、读取、运行上下文更新、保存工作流状态、失败标记、计划版本列表、事件追加与按 `after_id` 读取）；`WAL` 模式 + 文件持久化，测试使用临时数据库。计划存储与 LangGraph Checkpoint 存储职责分离。
+- `app/observability/events.py`：`EventBus`（按 trip 订阅的实时 SSE 队列）与 `make_event_sink()`（写入事件表并广播）。
+- `app/services/trip_service.py`：`TripService` 协调创建、恢复、用户修改/重规划、持久化与 `trip_created`/`trip_updated`/`trip_resumed`/`workflow_failed` 服务级事件；用户修改经 `apply_user_edit` 校验并保留未修改约束；新运行使用独立 `thread_id`，`plan_version` 从上一版继续递增；异常转为安全错误并标记 trip 失败。
+- API（`app/api/`、`app/main.py`）：
+  - `POST /api/trips`（`query` 或结构化 `request`，可 `require_confirmation`）→ 201（完成/失败/等待澄清/等待确认）；同步运行至终止或暂停。
+  - `GET /api/trips/{trip_id}`；`PATCH /api/trips/{trip_id}`（局部 `updates` 合并并校验、完整 `request` 替换、`feedback` 追加，触发重新规划）；`POST /api/trips/{trip_id}/resume`（澄清答案或确认决定）；`GET /api/trips/{trip_id}/versions`；`GET /api/trips/{trip_id}/events`（SSE 回放 + `follow` 实时订阅 + `after_id`）；`GET /health`；OpenAPI `/docs`。
+  - 统一错误体 `{"error": {"code", "message", "details?"}}`：404 `trip_not_found`、409 `invalid_workflow_state`、422 `invalid_user_input` / `validation_error`、500 安全错误；不暴露原始 provider 异常。
+  - `TripRecord` 响应包含请求快照、计划、评审、警告、待处理输入、最终响应、`trace`（Agent/工具执行记录）、计划版本与时间戳。
+- Streamlit UI（`frontend/app.py` + `frontend/api_client.py`）：请求表单、等待澄清输入、确认/拒绝+反馈、每日行程与交通/费用、费用明细与剩余预算、审核问题、提示与 Mock 数据声明、来源表、Agent/工具执行轨迹、SSE 事件回放、计划版本、局部修改并重新规划；API 不可用/错误时显示安全提示。
+- 容器化：`Dockerfile`（uv + Python 3.12 slim，默认 Mock、SQLite Checkpoint）、`docker-compose.yml`（api 8000 + ui 8501，共享数据卷，API healthcheck）、`.dockerignore`。
+- 测试：仓储/版本/事件通过 API 集成测试覆盖；FastAPI 测试覆盖创建（结构化与自然语言）、查询、澄清暂停与恢复、确认暂停与批准、PATCH 约束保留与版本递增、无效更新/未知字段/空请求/重复来源 422、未知 trip 404、非暂停恢复 409、SSE 回放与 `after_id`、应用重启后计划检索、OpenAPI/健康检查；E2E 覆盖完整请求 → 校验 → 持久化 → 检索、评审失败触发重规划（版本递增）、重规划上限带未解决问题收尾；Streamlit AppTest 覆盖页面渲染、表单提交与计划展示（mock API）；前端纯函数单测。
+
+验证命令与结果（2026-12-25）：
+
+```bash
+uv run pytest
+uv run uvicorn app.main:app --port 18002     # 另开终端验证
+uv run streamlit run frontend/app.py --server.port 18502 --server.headless true
+docker build -t tripmate:test .
+docker run -d --name tripmate-test -p 18000:8000 tripmate:test
+docker compose config -q
+```
+
+- `pytest`：123 passed in 6.14s（全部离线）。
+- 本地 Uvicorn：`/health` 200、`POST /api/trips` 201 且 `status=completed`、`/api/trips/{id}/events?follow=false` 返回 SSE 事件、`/docs` 200。
+- Streamlit：`/_stcore/health` 200、首页 200。
+- Docker：镜像构建成功；容器内 `/health` 200、`POST /api/trips` 201（澄清分支 `awaiting_clarification`）；`docker compose config -q` 通过。
+
+当前已知限制（截至 M5）：
+
+- `POST /api/trips` 同步运行到完成或暂停，不提供后台任务队列；SSE 对已完成/已暂停 trip 主要用于事件回放，`follow=true` 可跟踪并发的创建/恢复/修改运行。
+- UI 修改表单仅暴露预算、人数、节奏与反馈；其它字段可通过 API 的 `updates`/`request` 提交。
+- 单进程 SQLite + 内存 EventBus；多实例部署、实时跨进程事件不在当前范围。

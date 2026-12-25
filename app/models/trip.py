@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from enum import Enum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.review import ReviewResult
+from app.models.itinerary import TravelPlan
+from app.models.travel import TravelRequest
 
 
 class TripStatus(str, Enum):
@@ -35,3 +41,41 @@ class PendingInput(BaseModel):
     plan_version: int | None = None
     summary: str | None = None
     review_status: str | None = None
+
+
+class TripTrace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agent_records: list[dict[str, Any]] = Field(default_factory=list)
+    tool_records: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TripRecord(BaseModel):
+    """Persisted trip: request snapshot, latest plan/review, status, pending input, trace."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trip_id: str
+    thread_id: str
+    status: TripStatus
+    request: TravelRequest | None = None
+    plan: TravelPlan | None = None
+    review: ReviewResult | None = None
+    warnings: list[str] = Field(default_factory=list)
+    pending_input: PendingInput | None = None
+    final_response: dict[str, Any] | None = None
+    error: str | None = None
+    trace: TripTrace = Field(default_factory=TripTrace)
+    plan_version: int = Field(default=0, ge=0)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class TripVersionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    trip_id: str
+    version: int = Field(ge=1)
+    request: TravelRequest | None = None
+    plan: TravelPlan
+    created_at: datetime

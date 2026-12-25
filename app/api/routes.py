@@ -1,0 +1,119 @@
+"""FastAPI routes for trip planning, retrieval, edits, resume, versions, and SSE events."""
+
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
+
+from app.api.schemas import TripCreatePayload, TripPatchPayload, TripResumePayload
+from app.models.execution import WorkflowEvent
+from app.models.trip import TripRecord, TripVersionRecord
+from app.services.trip_service import TripService
+
+router = APIRouter(prefix="/api/trips", tags=["trips"])
+
+
+def _service(request: Request) -> TripService:
+    return request.app.state.trip_service
+
+
+def _sse(event: WorkflowEvent) -> str:
+    return f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
+
+
+@router.post("", response_model=TripRecord, status_code=201)
+async def create_trip(payload: TripCreatePayload, request: Request) -> TripRecord:
+    """Create a trip from a natural-language query or a structured TravelRequest.
+
+    The workflow runs to completion, failure, or a clarification/confirmation pause.
+    """
+    service = _service(request)
+    return await service.create_trip(
+        query=payload.query,
+        request=payload.request,
+        require_confirmation=payload.require_confirmation,
+    )
+
+
+@router.get("/{trip_id}", response_model=TripRecord)
+async def get_trip(trip_id: str, request: Request) -> TripRecord:
+    service = _service(request)
+    return service.require_trip(trip_id)
+
+
+@router.patch("/{trip_id}", response_model=TripRecord)
+async def update_trip(trip_id: str, payload: TripPatchPayload, request: Request) -> TripRecord:
+    """Update constraints (partial updates merged onto the stored request) or request replanning."""
+    service = _service(request)
+    return await service.update_trip(
+        trip_id,
+        updates=payload.updates,
+        replacement=payload.request,
+        feedback=payload.feedback,
+        require_confirmation=payload.require_confirmation,
+    )
+
+
+@router.post("/{trip_id}/resume", response_model=TripRecord)
+async def resume_trip(trip_id: str, payload: TripResumePayload, request: Request) -> TripRecord:
+    """Resume a workflow paused for clarification or confirmation."""
+    service = _service(request)
+    return await service.resume_trip(trip_id, payload.answer)
+
+
+@router.get("/{trip_id}/versions", response_model=list[TripVersionRecord])
+async def list_versions(trip_id: str, request: Request) -> list[TripVersionRecord]:
+    service = _service(request)
+    return service.list_versions(trip_id)
+
+
+@router.get("/{trip_id}/events")
+async def stream_events(
+    trip_id: str,
+    request: Request,
+    follow: bool = Query(default=True, description="Keep following live events while the trip is active"),
+    after_id: int | None = Query(default=None, ge=0, description="Only return events with id greater than this"),
+) -> StreamingResponse:
+    """Server-Sent Events: replay persisted progress events and optionally follow live ones."""
+    service = _service(request)
+    service.require_trip(trip_id)
+    repository = service.repository
+    bus = service.event_bus
+    queue = bus.subscribe(trip_id)
+
+    async def event_stream():
+        last_sent = after_id or 0
+        try:
+            for event in repository.list_events(trip_id, after_id=after_id):
+                if event.event_id is not None and event.event_id > last_sent:
+                    last_sent = event.event_id
+                    yield _sse(event)
+            if not follow:
+                return
+            while True:
+                if queue.empty():
+                    record = repository.get_trip(trip_id)
+                    if record is None or record.status.is_resting:
+                        # Allow a just-published event to land before deciding the stream is done.
+                        await asyncio.sleep(0.05)
+                        if queue.empty():
+                            break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    continue
+                if event.event_id is not None and event.event_id <= last_sent:
+                    continue
+                if event.event_id is not None:
+                    last_sent = event.event_id
+                yield _sse(event)
+        finally:
+            bus.unsubscribe(trip_id, queue)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )

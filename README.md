@@ -2,9 +2,9 @@
 
 > 基于 Multi-Agent 与轻量级 Agent Harness 的智能旅行规划系统。项目目标是探索 Agent 协作、工具调用、上下文管理、执行控制与可靠性设计。
 
-**项目状态：M1–M4 已完成（MVP + LangGraph Multi-Agent + Agent Harness + Checkpoint/HITL）；M5–M6 按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现中。**
+**项目状态：M1–M5 已完成（MVP + LangGraph Multi-Agent + Agent Harness + Checkpoint/HITL + FastAPI/SQLite/Streamlit）；M6（评估与交付）按 `docs/DEVELOPMENT_SPEC.md` 收尾中。**
 
-## 快速开始（M1–M2 已可用）
+## 快速开始（M1–M5 已可用）
 
 默认使用离线 Mock LLM 与 Mock 旅行数据，无需任何 API Key：
 
@@ -15,9 +15,21 @@ uv run python -m app.cli plan "2026-05-01 到 2026-05-03 去大阪和京都旅�
 uv run pytest                                         # 单元 + 集成 + 端到端测试
 ```
 
+Web 演示（两个终端，或使用 Docker Compose）：
+
+```bash
+# 终端 A：API（OpenAPI 文档：http://127.0.0.1:8000/docs）
+uv run uvicorn app.main:app --reload
+# 终端 B：Streamlit UI（http://localhost:8501）
+uv run streamlit run frontend/app.py
+# 或者一键启动 API + UI
+docker compose up --build
+```
+
 - M1 已实现：集中配置、LLM Factory、Mock LLM/Provider、Pydantic 数据契约、工具注册/执行（超时、重试、权限、预算）、执行循环、单 Agent 端到端流程、CLI、确定性预算/行程校验。
 - M2 已实现：LangGraph 类型化工作流状态、Supervisor / Research / Planner / Reviewer 四个 Agent 角色、三个并行研究分支（景点/餐厅/天气与目的地信息）与确定性合并、确定性校验 + LLM 语义审核、条件路由与有界重规划（默认最多 2 次）、部分失败降级与高可观察性事件。
 - M4 已实现：LangGraph Checkpointer（内存 / SQLite）、缺失信息的 `interrupt` 暂停与用户补充后恢复、计划确认（`--confirm` / `require_confirmation`）、拒绝确认触发有界重规划、用户局部修改校验并保留未修改的原始约束、失败状态明确报告。详见 [docs/RELIABILITY.md](docs/RELIABILITY.md)。
+- M5 已实现：FastAPI 接口（创建/查询/修改/恢复/版本/SSE 事件）、SQLite 计划与版本/事件持久化、应用重启后计划仍可检索、Streamlit 表单/澄清/确认/每日行程/费用/审核/来源/执行轨迹/修改重规划页面、Dockerfile 与 Docker Compose。详见 [docs/API.md](docs/API.md) 与 [docs/SETUP.md](docs/SETUP.md)。
 - 当前进度与每阶段验证结果见 [docs/PROGRESS.md](docs/PROGRESS.md)，环境说明见 [docs/SETUP.md](docs/SETUP.md)。
 - 架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，Harness 治理细节见 [docs/HARNESS.md](docs/HARNESS.md)。后续阶段将加入 Checkpoint/HITL、FastAPI/SQLite/Streamlit 与评估报告。
 

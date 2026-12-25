@@ -18,6 +18,9 @@ TripMate 由五层组成，依赖方向自上而下：
 flowchart TD
     S[START] --> P[parse_requirements<br/>Supervisor]
     P -->|需要补充信息| C[clarify / interrupt]
+    C -->|补充后仍缺失| C
+    C -->|补充完成| RS
+    C -->|解析失败| W
     P -->|解析失败| W[finalize_with_warnings]
     P -->|需求完整| RS[research_start]
     RS --> RA[research_attractions]
@@ -30,16 +33,20 @@ flowchart TD
     PL -->|计划有效| DV[deterministic_validate]
     PL -->|规划失败| W
     DV --> SR[semantic_review<br/>Reviewer]
+    SR -->|通过且需要确认| CF[confirm_plan / interrupt]
+    CF -->|批准| F
+    CF -->|拒绝且 replan_count < max| RF
+    CF -->|拒绝且重试耗尽| W
     SR -->|通过| F[finalize]
     SR -->|失败且 replan_count < max| RF[revision_feedback]
     RF --> PL
     SR -->|失败且重试耗尽| W
     F --> E[END]
     W --> E
-    C --> E
 ```
 
 - `research_start` 通过静态边扇出到三个并行节点；三个分支都完成后才进入 `merge_research`（LangGraph superstep 屏障）。
+- Checkpointer 启用时（`WorkflowRunner` 始终使用），`clarify` 与 `confirm_plan` 通过 LangGraph `interrupt` 暂停，`Command(resume=...)` 以稳定 `thread_id=session_id` 恢复；无 Checkpointer 时澄清结束本次运行并返回问题、确认被跳过。
 - 每个研究分支拥有自己的工具白名单、超时/重试/预算和 `ResearchBranchResult`；失败降级为 `ResearchBundle.warnings`，不会编造数据。
 - 初始计划版本为 1；每次成功生成新计划 `plan_version` 递增。重规划上限来自 `Settings.max_replanning_attempts`，由 `replanning_allowed()` 路由保证不会超限。
 - 经过上限后仍未解决的问题保留在 `TravelPlan.issues`、`review_status=unresolved_issues` 和 `final_response` 中，并写入警告。
@@ -53,6 +60,7 @@ flowchart TD
 - 计划与评审：`plan`、`plan_version`、`plan_error`、`deterministic_review`、`semantic_review`、`combined_review`、`replan_count`、`feedback`。
 - 轨迹：`agent_records`、`tool_records`（append reducer）。
 - 结果：`status`、`error`、`final_response`。
+- 人工输入：`require_confirmation`、`confirm_decision`（`approved`/`rejected`）、`user_feedback`。
 
 Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理基础 JSON 类型。
 
@@ -102,3 +110,29 @@ Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理�
 - M4：Checkpointer、interrupt/resume、用户确认/修改与约束保留。
 - M5：FastAPI、SQLite 仓储、SSE、Streamlit UI、Docker 可复现启动。
 - M6：评估数据集/运行器/报告、完整文档与最终回归。
+
+## 9. API、持久化与 UI（M5 实现）
+
+```
+Streamlit UI (frontend/app.py)
+        |  httpx (JSON / SSE)
+        v
+FastAPI (app/main.py, app/api/)
+        |
+        v
+TripService (app/services/trip_service.py) ---- Repository (app/storage/repository.py) -> SQLite
+        |                                              ^
+        v                                              |
+WorkflowRunner -> LangGraph graph -> nodes -> EventSink (app/observability/events.py) -> EventBus -> SSE
+```
+
+- `create_app()` 在 lifespan 中构建：SQLite 仓储、Checkpointer（memory/sqlite）、EventBus、Agent 依赖、工作流图、`WorkflowRunner` 与 `TripService`，并在关闭时释放 Checkpointer 连接。
+- `TripService` 是 API 与工作流之间的应用服务：创建、恢复、局部修改/重新规划、保存结果、记录服务级事件。每次用户修改使用新 `thread_id`（`{trip_id}:rev...`），`TripRecord.thread_id` 指向当前线程；`session_id != trip_id` 时节点事件通过状态中的 `trip_id` 归属到原 trip。
+- SQLite 表：
+  - `trips`：trip 当前状态、请求快照、当前计划/评审/警告、待处理输入、最终响应、错误、轨迹 JSON、当前计划版本与时间戳；
+  - `trip_versions`：每个已完成的计划版本（版本号、请求、计划、时间）；
+  - `trip_events`：按 trip 追加的事件（自增 ID 用于 SSE `after_id`）。
+- 计划仓储与 LangGraph Checkpoint 分离：前者保存应用结果，后者保存可恢复的图状态（`CHECKPOINT_BACKEND=sqlite` 时独立 SQLite 文件）。
+- API 错误统一为 `{"error": {"code", "message", "details?"}}`；领域异常映射为 404/409/422/500，未知异常只返回安全摘要。
+- SSE：事件 sink 先落库再向 EventBus 队列广播；`GET /events` 先回放持久化事件（可按 `after_id` 过滤）再按 `follow` 跟踪实时事件，trip 进入 resting 状态后结束。
+- Streamlit UI 只通过 HTTP 调用 API，不直接访问数据库：表单、澄清、确认/拒绝、每日行程/费用/审核/来源、执行轨迹、SSE 回放、版本与修改重规划；AppTest 覆盖渲染与表单提交。Docker Compose 启动 API 与 UI 两个服务，数据卷挂载 SQLite。

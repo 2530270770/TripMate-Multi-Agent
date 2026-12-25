@@ -29,6 +29,14 @@ class WorkflowStateError(TripMateError):
     code = "invalid_workflow_state"
 
 
+class InvalidUserInputError(TripMateError):
+    code = "invalid_user_input"
+
+
+class WorkflowExecutionError(TripMateError):
+    code = "workflow_execution_failed"
+
+
 class ToolNotFoundError(TripMateError):
     code = "tool_not_found"
 

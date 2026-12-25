@@ -22,6 +22,7 @@ ListPatch = Annotated[list[Any], _add]
 class TravelState(TypedDict, total=False):
     # Identity / input
     session_id: str
+    trip_id: str
     user_request: str | None
     structured_request: dict[str, Any] | None
 
@@ -64,6 +65,7 @@ class TravelState(TypedDict, total=False):
 def make_initial_state(
     *,
     session_id: str,
+    trip_id: str | None = None,
     user_request: str | None = None,
     structured_request: TravelRequest | dict[str, Any] | None = None,
     require_confirmation: bool | None = None,
@@ -76,6 +78,7 @@ def make_initial_state(
         structured = None
     return {
         "session_id": session_id,
+        "trip_id": trip_id or session_id,
         "user_request": user_request,
         "structured_request": structured,
         "travel_request": None,

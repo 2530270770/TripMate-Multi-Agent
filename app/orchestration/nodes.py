@@ -80,7 +80,7 @@ class WorkflowNodes:
         agent: str | None = None,
     ) -> None:
         self.deps.emit(
-            trip_id=state.get("session_id") or "",
+            trip_id=state.get("trip_id") or state.get("session_id") or "",
             type=event_type,
             message=message,
             data=data,

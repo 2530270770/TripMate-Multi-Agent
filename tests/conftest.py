@@ -41,3 +41,14 @@ def suite(core: CoreDependencies) -> AgentSuite:
 @pytest.fixture
 def sample_request() -> TravelRequest:
     return TravelRequest.model_validate(sample_request_data())
+
+
+@pytest.fixture
+def api_client(settings: Settings):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    app = create_app(settings)
+    with TestClient(app) as client:
+        yield client

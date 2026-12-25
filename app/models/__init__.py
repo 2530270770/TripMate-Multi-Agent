@@ -25,7 +25,7 @@ from app.models.review import (
     SemanticReviewOutput,
     combine_reviews,
 )
-from app.models.trip import PendingInput, TripStatus
+from app.models.trip import PendingInput, TripRecord, TripStatus, TripTrace, TripVersionRecord
 from app.models.travel import (
     BudgetBasis,
     DataOrigin,
@@ -72,6 +72,9 @@ __all__ = [
     "TravelRequest",
     "TravelRequestDraft",
     "TripStatus",
+    "TripRecord",
+    "TripTrace",
+    "TripVersionRecord",
     "WeatherInfo",
     "WorkflowEvent",
     "combine_reviews",
