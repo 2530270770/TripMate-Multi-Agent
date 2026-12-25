@@ -181,6 +181,23 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
             )
         )
 
+    from app.services.cities import city_matches
+    scheduled_cities = {day.city for day in plan.daily_itineraries}
+    missing_destinations = [
+        destination
+        for destination in req.destinations
+        if not any(city_matches(destination, city) for city in scheduled_cities)
+    ]
+    for destination in missing_destinations:
+        issues.append(
+            _issue(
+                IssueSeverity.ERROR,
+                IssueCategory.DATA_QUALITY,
+                f"Requested destination '{destination}' has no itinerary days.",
+                suggested_fix="Allocate at least one itinerary day to every requested destination or revise the trip request.",
+            )
+        )
+
     major_limit = PACE_MAX_MAJOR_ACTIVITIES.get(req.travel_pace.value, 5)
     total_limit = PACE_MAX_TOTAL_ITEMS.get(req.travel_pace.value, 7)
     seen_attractions: dict[str, date] = {}
