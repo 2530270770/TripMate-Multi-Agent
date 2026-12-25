@@ -12,7 +12,7 @@ def test_merge_research_branches_deduplicates_same_place_by_provider_id_and_addr
         update={"address": "Different formatting", "city": "Osaka"}
     )
     duplicate_address = make_place("osm:way:2", name="Osaka Castle").model_copy(
-        update={"address": "1-1 Osakajo, Chuo Ward", "city": "Osaka"}
+        update={"address": "1-1, Osakajo, Chuo Ward.", "city": "Osaka"}
     )
     distinct_branch = make_place("osm:node:3", name="Osaka Castle").model_copy(
         update={"address": "2-2 Osakajo, Chuo Ward", "city": "Osaka"}
