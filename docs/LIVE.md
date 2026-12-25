@@ -1,10 +1,10 @@
 # 真实模式（Live）使用说明
 
-TripMate 支持在 **真实 LLM + 真实开放数据** 下运行，不需要付费数据 API Key。
+TripMate 默认使用真实开放数据进行旅行调研，不需要付费数据 API Key。LLM Provider 独立配置；如需模型驱动规划，可配置支持 tool calling 的真实模型。
 
 - **LLM**：通过 OpenAI 兼容接口调用真实模型（如 DeepSeek、OpenAI 兼容网关等）。
 - **旅行数据**：`TOOL_PROVIDER=live` 使用 OpenStreetMap、Open-Meteo、OSRM 兼容路由与 Wikipedia 等公开服务。
-- 默认仓库配置仍提供离线 Mock 模式，方便无网络/无 Key 的测试与演示；**测试与评估始终强制使用 Mock**，不会访问真实服务。真实模式由本地 `.env` 选择。
+- Mock Provider 仅用于隔离测试与离线评估；正常 CLI/API/UI 运行默认使用 Live Provider。真实运行遇到网络错误时不得静默回退到 Mock。
 
 ## 1. 配置
 
