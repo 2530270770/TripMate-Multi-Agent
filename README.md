@@ -206,7 +206,7 @@ uv run python -m eval.runner
 | `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
 | `MAX_TASK_DURATION_SECONDS` | `360` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
 | `MAX_REPLANNING_ATTEMPTS` | `2` | 工作流重规划上限 |
-| `TOOL_TIMEOUT_SECONDS` / `TOOL_MAX_RETRIES` | `10` / `1` | 工具超时与可重试暂时性错误的最大重试次数 |
+| `TOOL_TIMEOUT_SECONDS` / `TOOL_MAX_RETRIES` | `45` / `2` | 工具超时与可重试暂时性错误的最大重试次数 |
 | `MAX_CONTEXT_CHARS` | `60000` | ContextManager 字符预算（原始约束永不裁剪） |
 | `DATABASE_PATH` | `data/tripmate.db` | SQLite 计划/版本/事件存储 |
 | `CHECKPOINT_BACKEND` | `memory` | `memory` 或 `sqlite`（工作流中断跨重启恢复） |
