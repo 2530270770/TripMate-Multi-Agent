@@ -31,7 +31,10 @@ BRANCH_TOOLS: dict[str, tuple[str, ...]] = {
 BRANCH_INSTRUCTIONS: dict[str, str] = {
     "attractions": "Search candidate attractions for every destination in original_constraints.",
     "restaurants": "Search candidate restaurants for every destination in original_constraints.",
-    "context": "Fetch weather and supplementary destination info for every destination, and search intercity routes between each consecutive destination pair when the provider supports the requested mode.",
+    "context": (
+        "Fetch weather and supplementary destination info for every destination, and search intercity routes "
+        "between each consecutive destination pair when the provider supports the requested mode."
+    ),
 }
 
 
