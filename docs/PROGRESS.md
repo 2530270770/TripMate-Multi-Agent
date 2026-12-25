@@ -159,3 +159,33 @@ docker compose config -q
 - `POST /api/trips` 同步运行到完成或暂停，不提供后台任务队列；SSE 对已完成/已暂停 trip 主要用于事件回放，`follow=true` 可跟踪并发的创建/恢复/修改运行。
 - UI 修改表单仅暴露预算、人数、节奏与反馈；其它字段可通过 API 的 `updates`/`request` 提交。
 - 单进程 SQLite + 内存 EventBus；多实例部署、实时跨进程事件不在当前范围。
+
+## M6 — Evaluation and Delivery（已完成）
+
+实现内容：
+
+- 评估数据集 `eval/datasets/requests.json`（version 1.0，10 个用例）：标准单城市、多城市自然语言、紧预算触发重规划、缺失字段澄清恢复、高密度紧凑行程、冲突约束/重试上限、Provider 超时部分失败、持续规划缺陷/重试上限、评审触发重规划成功、用户修改后重新规划。
+- `eval/metrics.py`：纯函数计算 8 项确定性指标（Task Completion / Constraint Satisfaction / Budget Violation / Schedule Conflict / Tool Success / Replanning Success / Average Execution Steps / Average Latency），处理零分母。
+- `eval/runner.py`：固定 Mock 评估配置（不受本地 `.env` 真实 Provider 影响）；按用例构建 Provider/图/Checkpointer，支持 provider 超时注入、合成规划缺陷注入、澄清/确认 resume 动作、用户 patch 动作与约束保留检查；输出 JSON 与 Markdown 报告；全部期望满足退出码 0，否则列出未满足用例并返回 1；支持 `--limit` 与 `--case`。
+- 生成并提交 `eval/reports/results.json` 与 `eval/reports/summary.md`（Mock 模式，不联网、无凭据）。
+- 测试：`tests/unit/test_eval_metrics.py`（指标计算、零分母、归一化、数据集完整性/非法输入拒绝）、`tests/integration/test_eval_runner.py`（完整 10 用例期望、报告写出、limit/case 过滤）。
+- 文档交付：重写 `README.md`（状态、能力、架构、快速开始、配置、结构、限制、文档索引）；新增 `docs/EVALUATION.md`（数据集、指标定义、运行、结果解读、限制）与 `docs/DEMO.md`（CLI/API/UI/HITL/重规划/持久化/Docker 演示步骤与预期）；更新 `docs/PROGRESS.md`；确保 `docs/ARCHITECTURE.md`、`docs/API.md`、`docs/SETUP.md`、`docs/HARNESS.md`、`docs/RELIABILITY.md` 与实现一致。
+
+验证命令与结果（2026-12-25，本机）：
+
+```bash
+uv run pytest
+uv run python -m eval.runner
+uv run python -m app.cli demo
+```
+
+- `pytest`：130 passed in 6.22s（全部离线；包含 unit/integration/e2e/UI smoke）。
+- `eval.runner`：退出码 0，10/10 用例满足期望；task_completion_rate=1.0、constraint_satisfaction_rate=0.8、budget_violation_rate=0.1、schedule_conflict_rate=0.1、tool_success_rate=0.9792、replanning_success_rate=0.5、average_execution_steps=9.4、average_latency_ms=45.0（延迟为机器相关观测值）。
+- `app.cli demo`：退出码 0，生成 5 天结构化行程与执行轨迹。
+- Docker（M5 已实测）：镜像构建成功；容器内 `/health` 200、`POST /api/trips` 201；`docker compose config -q` 通过。
+
+交付说明：
+
+- 新开发者可按 [../README.md](../README.md) 与 [SETUP.md](SETUP.md) 使用 `uv sync` 复现 CLI、API、UI 与 Docker 演示。
+- 测试使用声明命令即可离线运行；评估结果可复现（Mock 模式除延迟/时间戳外确定性）。
+- 已知限制已在 README 与 [EVALUATION.md](EVALUATION.md) 记录：仅 Mock 数据 Provider、真实 LLM 未自动评估、单进程同步 API/EventBus、SQLite 仅单实例演示、Token 预算依赖 Provider usage、不实现真实预订/支付/汇率换算、UI 不包含地图等。

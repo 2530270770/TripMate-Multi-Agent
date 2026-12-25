@@ -1,0 +1,534 @@
+{
+  "dataset": {
+    "version": "1.0",
+    "description": "TripMate deterministic Mock-mode evaluation dataset covering single-city, multi-city, tight budget, missing fields + clarification/resume, dense schedule, conflicting constraints, provider timeout, reviewer-triggered replanning, retry limit with schedule defect, and user edit after plan.",
+    "path": "D:\\desktop\\agent-projects\\trip-agent\\eval\\datasets\\requests.json",
+    "total_cases": 10,
+    "executed_cases": 10
+  },
+  "config": {
+    "mode": "mock",
+    "llm_provider": "mock",
+    "llm_model": "mock-travel",
+    "tool_provider": "mock",
+    "max_agent_steps": 6,
+    "max_tool_calls": 12,
+    "max_replanning_attempts": 2,
+    "tool_max_retries": 1
+  },
+  "environment": {
+    "python": "3.12.0",
+    "platform": "Windows-11-10.0.22631-SP0"
+  },
+  "generated_at": "2026-12-25T06:23:30.671414+00:00",
+  "metrics": {
+    "task_completion_rate": 1.0,
+    "constraint_satisfaction_rate": 0.8,
+    "budget_violation_rate": 0.1,
+    "schedule_conflict_rate": 0.1,
+    "tool_success_rate": 0.9792,
+    "replanning_success_rate": 0.5,
+    "average_execution_steps": 9.4,
+    "average_latency_ms": 45.0
+  },
+  "metric_definitions": {
+    "task_completion_rate": "Cases whose observed outcome matches the dataset expectation / all cases.",
+    "constraint_satisfaction_rate": "Final plans with no review error, no budget/schedule violation, and preserved expected constraints / cases with a final plan.",
+    "budget_violation_rate": "Final plans with a budget error or total above the budget cap / cases with a final plan.",
+    "schedule_conflict_rate": "Final plans with a schedule error (overlap/time validity) / cases with a final plan.",
+    "tool_success_rate": "Successful tool execution records / all tool execution records (record-level, not attempt-level).",
+    "replanning_success_rate": "Cases that entered replanning and ended with a passing final review / cases that entered replanning.",
+    "average_execution_steps": "Average total agent steps (sum of agent execution record steps) per case.",
+    "average_latency_ms": "Average wall-clock time per case in milliseconds (includes per-case graph construction)."
+  },
+  "cases": [
+    {
+      "id": "standard_single_city",
+      "name": "标准单城市行程",
+      "category": "standard",
+      "description": "大阪 3 天，2 人，总预算 6000 元，适中节奏；期望一次通过确定性校验与语义审核。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-03",
+          "travelers": 2,
+          "total_budget": "6000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "美食",
+            "历史"
+          ],
+          "travel_pace": "moderate",
+          "requirements": [
+            "包含本地美食"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 1,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "2170",
+      "budget_cap": "6000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 8,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 43.3,
+      "review_summary": "deterministic: Deterministic validation: 3 day(s), 9 item(s), 0 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 2/2，给出 1 条提示。",
+      "error": null
+    },
+    {
+      "id": "multi_city_osaka_kyoto",
+      "name": "多城市自然语言请求",
+      "category": "multi_city",
+      "description": "自然语言请求：大阪+京都 5 天，2 人，人均预算 8000 元，轻松节奏；验证解析、多城市分配与并行调研。",
+      "input": {
+        "query": "计划 2026-05-01 到 2026-05-05 去大阪和京都旅行，2人，人均预算8000元，喜欢动漫、美食、自然和历史，行程轻松一点"
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 1,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "3990",
+      "budget_cap": "16000",
+      "currency": "CNY",
+      "tool_success_count": 8,
+      "tool_call_count": 8,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 9,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 36.9,
+      "review_summary": "deterministic: Deterministic validation: 5 day(s), 20 item(s), 0 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 4/4，给出 0 条提示。",
+      "error": null
+    },
+    {
+      "id": "tight_budget_replan",
+      "name": "紧张预算触发重规划并修复",
+      "category": "tight_budget",
+      "description": "大阪 2 天，2 人，总预算 1000 元；首版计划超预算，评审反馈触发重规划（更便宜的候选/减少活动与晚餐）后应通过校验。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "1000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "历史",
+            "美食"
+          ],
+          "travel_pace": "moderate"
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 2,
+      "replan_count": 1,
+      "review_passed": true,
+      "review_status": "passed",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "260",
+      "budget_cap": "1000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 10,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 37.4,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 4 item(s), 0 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 2/2，给出 0 条提示。",
+      "error": null
+    },
+    {
+      "id": "missing_fields_clarify_resume",
+      "name": "缺失必填信息：澄清后恢复",
+      "category": "missing_fields",
+      "description": "自然语言请求缺少日期；首次运行应暂停并请求澄清，不猜测日期；提交结构化补充后恢复并完成规划。",
+      "input": {
+        "query": "计划去大阪旅行5天，2人，人均预算8000元，喜欢美食"
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 1,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed_with_warnings",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "3920",
+      "budget_cap": "16000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": true,
+      "agent_steps": 9,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 47.1,
+      "review_summary": "deterministic: Deterministic validation: 5 day(s), 15 item(s), 0 error(s), 1 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 1/1，给出 0 条提示。",
+      "error": null
+    },
+    {
+      "id": "dense_intensive_schedule",
+      "name": "高密度紧凑行程",
+      "category": "dense_schedule",
+      "description": "京都 2 天紧凑节奏、4 个兴趣；确定性校验应确保没有时间重叠/无效时间段。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Kyoto"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "10000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "历史",
+            "自然",
+            "美食"
+          ],
+          "travel_pace": "intensive",
+          "requirements": [
+            "尽量少折返"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 1,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed_with_warnings",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "1000",
+      "budget_cap": "10000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 8,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 38.0,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 10 item(s), 0 error(s), 1 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 3/3，给出 1 条提示。",
+      "error": null
+    },
+    {
+      "id": "conflicting_constraints_retry_limit",
+      "name": "冲突约束：预算不可行且超重规划上限",
+      "category": "conflicting_constraints",
+      "description": "1 天内要求大阪+京都、总预算仅 100 元；重规划达到上限后应返回最佳计划并显式暴露未解决预算问题（不得伪装通过）。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka",
+            "Kyoto"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-01",
+          "travelers": 2,
+          "total_budget": "100",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "动漫",
+            "美食",
+            "自然",
+            "历史"
+          ],
+          "travel_pace": "relaxed",
+          "requirements": [
+            "两个城市都要去"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 3,
+      "replan_count": 2,
+      "review_passed": false,
+      "review_status": "unresolved_issues",
+      "budget_violation": true,
+      "schedule_conflict": false,
+      "constraints_satisfied": false,
+      "plan_total_cost": "120",
+      "budget_cap": "100",
+      "currency": "CNY",
+      "tool_success_count": 8,
+      "tool_call_count": 8,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 12,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 52.6,
+      "review_summary": "deterministic: Deterministic validation: 1 day(s), 2 item(s), 1 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 2/4，给出 2 条提示。",
+      "error": null
+    },
+    {
+      "id": "provider_timeout_partial_failure",
+      "name": "Provider 超时：部分失败降级",
+      "category": "provider_failure",
+      "description": "注入 2 次 search_restaurants 暂时性超时（超过工具重试上限）；餐厅分支应降级为警告，其余数据与计划仍生成。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "10000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "历史",
+            "美食"
+          ],
+          "travel_pace": "moderate"
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 1,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed_with_warnings",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "1300",
+      "budget_cap": "10000",
+      "currency": "CNY",
+      "tool_success_count": 3,
+      "tool_call_count": 4,
+      "tool_failure_observed": true,
+      "clarification_first": false,
+      "agent_steps": 8,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 43.9,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 6 item(s), 0 error(s), 1 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 2/2，给出 2 条提示。",
+      "error": null
+    },
+    {
+      "id": "planner_conflict_retry_limit",
+      "name": "连续规划缺陷：重规划上限",
+      "category": "replanning_limit",
+      "description": "合成缺陷注入：规划器持续返回时间重叠计划。达到重规划上限后应保留未解决 schedule 问题并显式报告。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "50000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "动漫",
+            "美食",
+            "自然",
+            "历史"
+          ],
+          "travel_pace": "relaxed",
+          "requirements": [
+            "尽量不折返",
+            "包含本地美食"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 3,
+      "replan_count": 2,
+      "review_passed": false,
+      "review_status": "unresolved_issues",
+      "budget_violation": false,
+      "schedule_conflict": true,
+      "constraints_satisfied": false,
+      "plan_total_cost": "2280",
+      "budget_cap": "50000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 12,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 59.3,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 8 item(s), 1 error(s), 1 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 4/4，给出 2 条提示。",
+      "error": null
+    },
+    {
+      "id": "reviewer_triggered_replanning",
+      "name": "评审发现缺陷后重规划成功",
+      "category": "replanning",
+      "description": "合成缺陷注入：首次计划含时间重叠，触发有界重规划；第二次计划应通过确定性校验与语义审核。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "50000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "动漫",
+            "美食",
+            "自然",
+            "历史"
+          ],
+          "travel_pace": "relaxed",
+          "requirements": [
+            "尽量不折返",
+            "包含本地美食"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 2,
+      "replan_count": 1,
+      "review_passed": true,
+      "review_status": "passed",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "2280",
+      "budget_cap": "50000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 10,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 44.5,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 8 item(s), 0 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 4/4，给出 2 条提示。",
+      "error": null
+    },
+    {
+      "id": "user_edit_after_plan",
+      "name": "生成计划后用户修改并重新规划",
+      "category": "user_edit",
+      "description": "用户提交预算/节奏局部修改与反馈；应保留未修改的原始约束、追加反馈并生成新的计划版本。",
+      "input": {
+        "request": {
+          "destinations": [
+            "Osaka"
+          ],
+          "start_date": "2026-05-01",
+          "end_date": "2026-05-02",
+          "travelers": 2,
+          "total_budget": "50000",
+          "currency": "CNY",
+          "budget_basis": "total",
+          "interests": [
+            "历史",
+            "美食"
+          ],
+          "travel_pace": "moderate",
+          "requirements": [
+            "尽量不折返"
+          ]
+        }
+      },
+      "status": "completed",
+      "success": true,
+      "failures": [],
+      "plan_present": true,
+      "plan_version": 2,
+      "replan_count": 0,
+      "review_passed": true,
+      "review_status": "passed",
+      "budget_violation": false,
+      "schedule_conflict": false,
+      "constraints_satisfied": true,
+      "plan_total_cost": "2040",
+      "budget_cap": "60000",
+      "currency": "CNY",
+      "tool_success_count": 4,
+      "tool_call_count": 4,
+      "tool_failure_observed": false,
+      "clarification_first": false,
+      "agent_steps": 8,
+      "preserve_fields_ok": true,
+      "request_fields_ok": true,
+      "requirements_include_ok": true,
+      "latency_ms": 47.2,
+      "review_summary": "deterministic: Deterministic validation: 2 day(s), 8 item(s), 0 error(s), 0 warning(s).; semantic: 语义审核（Mock）：兴趣覆盖 2/2，给出 2 条提示。",
+      "error": null
+    }
+  ]
+}
