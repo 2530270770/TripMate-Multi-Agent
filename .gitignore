@@ -25,6 +25,7 @@ data/
 
 # Evaluation scratch output
 eval/reports/tmp/
+eval/reports/live-smoke/
 
 # Editors / OS
 .idea/
