@@ -52,6 +52,12 @@ uv run python -m app.cli demo --confirm --interactive
 - 没有任何变化会抛出 `ValueError`。
 - 新计划版本通过 `WorkflowRunner.start(..., plan_version_start=上一版版本)` 继续递增，请求快照保存为新请求。
 
+## 语义审核不可用时的处理
+
+- Reviewer 的结构化模型调用失败、超时、输出校验失败，或语义审核节点抛出异常时，必须生成 `ERROR` 级 `ReviewIssue`；不能仅添加 WARNING 后继续标记审核通过。
+- 该错误进入 `combined_review`，驱动 LangGraph 的有界重规划；重试耗尽后以 `review_status=unresolved_issues` 收尾，并在最终响应中保留未解决问题。
+- 这表示“审核未完成”，不等于已经证明行程存在事实缺陷；错误级别表示系统不能在缺少必需审核环节时宣称完整通过。
+
 ## 失败与重试分类
 
 - 工具：只重试超时与 `TransientProviderError`（如 `ProviderTimeoutError`、`ProviderUnavailableError`）；参数/权限/未知/不可用工具不执行、不重试。
