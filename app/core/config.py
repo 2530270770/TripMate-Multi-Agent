@@ -1,8 +1,8 @@
 """Centralized application settings.
 
-All configuration is read from environment variables (and an optional local
-`.env` file). Defaults are fully offline: deterministic mock LLM and mock
-travel-data provider, no API keys required.
+Configuration is read from environment variables and an optional local
+`.env` file. Travel research defaults to live public data; the LLM remains
+an explicit offline mock until a real compatible model is configured.
 """
 
 from __future__ import annotations
