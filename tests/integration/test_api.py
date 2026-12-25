@@ -274,6 +274,7 @@ def test_sse_events_replay_and_after_id(api_client):
     assert "workflow_completed" in types
     assert all(event["trip_id"] == trip_id for event in events)
     assert all(isinstance(event["event_id"], int) for event in events)
+    assert f"id: {events[0]['event_id']}" in response.text
 
     after = events[2]["event_id"]
     filtered = api_client.get(
