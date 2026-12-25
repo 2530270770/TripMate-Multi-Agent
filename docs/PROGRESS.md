@@ -64,3 +64,30 @@ uv run python -m app.cli demo
 - 尚未接入 Checkpointer / `interrupt`，澄清会结束本次运行并返回问题（M4 改为可恢复的中断/恢复）。
 - 语义审核为 Mock 规则实现；真实模式下由 LLM 结构化输出。
 - 尚无 FastAPI、SQLite 持久化与 UI（M5 实现）。
+
+## M3 — Harness Core（已完成）
+
+Harness 核心在 M1 已建立骨架，M2 已接入全部 Agent 路径；本阶段补齐治理语义、清理接口并增加针对性测试与文档。
+
+实现与验证内容：
+
+- `ToolRegistry`：重复注册拒绝（可显式 replace）、未知/未授权/不可用工具分别报 `ToolNotFoundError`/`ToolNotAllowedError`/`ToolUnavailableError`；Agent 级白名单；只向模型暴露授权且可用工具的 schema。
+- `ToolExecutor`：严格顺序为解析 → 权限 → 参数校验 → 调用预算 → 超时执行 → 归一化 → 记录 → 仅重试暂时性错误；参数、权限、未知工具不执行也不重试。Middleware 可在执行前拒绝工具（测试覆盖）。
+- `ExecutionLoop` / `AgentExecutor`：步数、工具调用数、任务时长（模型调用超时即任务时长耗尽）、Token（仅使用 provider 返回的可靠 usage）限制均以明确状态失败（`max_steps_exceeded`、`tool_budget_exceeded`、`time_exceeded`、`token_budget_exceeded`、`invalid_output`、`model_error`）；结构化输出支持有限次 JSON 修复与自定义结果校验器；模型幻觉调用未授权工具返回 `denied` 且不会执行（测试覆盖）。
+- `ContextManager`：原始需求/任务不裁剪；超预算时裁剪调研、上一版计划、反馈尾部并标记 `_context_truncated`；截断元数据不再是子模型额外字段，避免破坏 Pydantic 校验。
+- `BudgetManager`：步数、工具调用、时长、Token、重规划检查（`can_replan`）与 `replanning_allowed()` 纯函数；工作流路由用同一策略限制重规划次数。
+- Middleware / 记录：`LoggingMiddleware` 默认不记录 payload，`redact_mapping`/`redact_text` 脱敏与截断；`TraceMiddleware` 收集记录；`AgentExecutionRecord`、`ToolExecutionResult` 进入工作流状态、CLI/API 轨迹。
+- 文档：新增 [HARNESS.md](HARNESS.md)，描述工具调用生命周期、错误分类、预算与扩展方式。
+
+验证命令与结果（2026-12-25）：
+
+```bash
+uv run pytest
+```
+
+- `pytest`：90 passed in 1.14s（全部离线）。
+
+当前已知限制（截至 M3）：
+
+- Token 预算依赖 provider 的 `usage_metadata`；Mock LLM 不提供 usage，因此 Mock 模式下 Token 限制不会触发（不伪造 Token）。
+- 重试仅覆盖超时与 `TransientProviderError`；模型调用的暂时性错误按异常类名白名单有限重试。

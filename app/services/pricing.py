@@ -45,7 +45,6 @@ DAY_START_MINUTES = 9 * 60
 DAY_END_MINUTES = 18 * 60
 LUNCH_TARGET_MINUTES = 12 * 60
 DINNER_TARGET_MINUTES = 18 * 60
-MAX_FAIR_COST = Decimal("1")
 
 
 def transport_fare(mode: str | None) -> Decimal:

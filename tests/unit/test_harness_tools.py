@@ -15,6 +15,7 @@ from app.core.exceptions import (
     ToolNotFoundError,
     ToolUnavailableError,
 )
+from app.core.logging import redact_mapping, redact_text
 from app.harness.budget_manager import BudgetManager, ExecutionBudget, replanning_allowed
 from app.harness.context_manager import ContextManager
 from app.harness.middleware import MiddlewareChain, TraceMiddleware
@@ -226,6 +227,31 @@ async def test_executor_budget_limit_and_unavailable():
     assert result.status is ToolStatus.UNAVAILABLE
 
 
+async def test_middleware_can_deny_a_tool_call_before_execution():
+    calls: list[str] = []
+    registry = make_registry(calls)
+
+    class DenyMiddleware:
+        async def before_tool(self, context):
+            raise ToolNotAllowedError("blocked by policy middleware")
+
+    executor = make_executor(registry, middleware=MiddlewareChain([DenyMiddleware()]))
+    result = await executor.execute(
+        agent_name="research", tool_name="echo", arguments={"text": "x"}, run_id="r"
+    )
+    assert result.status is ToolStatus.DENIED
+    assert "blocked by policy" in (result.error_message or "")
+    assert calls == []
+
+
+def test_log_redaction_helpers():
+    redacted = redact_mapping({"api_key": "super-secret", "prompt": "x" * 1000})
+    assert redacted["api_key"] == "***"
+    assert "truncated" in redacted["prompt"]
+    assert redact_text("token=abc123", secrets=["abc123"]) == "token=***"
+    assert len(redact_text("y" * 5000)) < 1100
+
+
 def test_budget_manager_limits_and_tokens():
     now = {"value": 0.0}
     budget = BudgetManager(
@@ -254,6 +280,7 @@ def test_budget_manager_limits_and_tokens():
         budget.check_time()
     assert exc.value.limit_name == "duration"
     assert budget.usage().steps == 2 and budget.usage().tool_calls == 1
+    assert budget.can_replan(0) and budget.can_replan(1) and not budget.can_replan(2)
     assert replanning_allowed(0, 2) and not replanning_allowed(2, 2)
     assert not replanning_allowed(0, 0)
 

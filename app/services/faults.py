@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
-from typing import Any, Callable
+from typing import Any
 
 from app.models.travel import DestinationInfo, Place, RouteEstimate, WeatherInfo
 from app.services.providers import TravelDataProvider

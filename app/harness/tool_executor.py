@@ -7,6 +7,7 @@ import inspect
 import logging
 import time
 from typing import Any, Callable, Sequence
+from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
 
@@ -100,7 +101,7 @@ class ToolExecutor:
             attempts: int = 0,
         ) -> ToolExecutionResult:
             result = ToolExecutionResult(
-                call_id=call_id or ToolExecutionResult(run_id=run_id, agent_name=agent_name, tool_name=tool_name, status=status).call_id,
+                call_id=call_id or uuid4().hex,
                 run_id=run_id,
                 agent_name=agent_name,
                 tool_name=tool_name,

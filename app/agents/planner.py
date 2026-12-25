@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.agents.base import make_run_id
 from app.core.exceptions import PlanAssemblyError
@@ -104,4 +104,4 @@ class PlannerAgent:
         return PlanResult(ok=True, plan=plan, draft=draft, record=result.record)
 
 
-__all__ = ["PlanResult", "PlannerAgent", "Field"]
+__all__ = ["PlanResult", "PlannerAgent"]

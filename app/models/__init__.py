@@ -1,5 +1,6 @@
 from app.models.execution import (
     AgentExecutionRecord,
+    AgentRunResult,
     AgentRunStatus,
     TokenUsage,
     ToolExecutionResult,
@@ -21,8 +22,10 @@ from app.models.review import (
     IssueSeverity,
     ReviewIssue,
     ReviewResult,
+    SemanticReviewOutput,
     combine_reviews,
 )
+from app.models.trip import PendingInput, TripStatus
 from app.models.travel import (
     BudgetBasis,
     DataOrigin,
@@ -39,6 +42,7 @@ from app.models.travel import (
 
 __all__ = [
     "AgentExecutionRecord",
+    "AgentRunResult",
     "AgentRunStatus",
     "BudgetBasis",
     "CostBreakdown",
@@ -51,12 +55,14 @@ __all__ = [
     "ItineraryItem",
     "ItineraryItemDraft",
     "Place",
+    "PendingInput",
     "PlanDraft",
     "PlanReviewStatus",
     "ResearchBundle",
     "ReviewIssue",
     "ReviewResult",
     "RouteEstimate",
+    "SemanticReviewOutput",
     "SourceReference",
     "TokenUsage",
     "ToolExecutionResult",
@@ -65,6 +71,7 @@ __all__ = [
     "TravelPlan",
     "TravelRequest",
     "TravelRequestDraft",
+    "TripStatus",
     "WeatherInfo",
     "WorkflowEvent",
     "combine_reviews",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.agents.base import make_run_id
 from app.harness.agent_executor import AgentExecutor
@@ -102,4 +102,4 @@ class ReviewerAgent:
         return SemanticReviewResult(ok=True, review=review, record=result.record)
 
 
-__all__ = ["Field", "ReviewerAgent", "SemanticReviewResult"]
+__all__ = ["ReviewerAgent", "SemanticReviewResult"]

@@ -118,6 +118,48 @@ async def test_tool_call_budget_stops_execution():
     assert result.tool_results[1].status is ToolStatus.BUDGET_EXCEEDED
 
 
+async def test_model_cannot_call_tool_outside_agent_allowlist():
+    registry = ToolRegistry()
+    secret_calls: list[int] = []
+
+    async def echo(args: EchoInput):
+        return {"echo": args.text}
+
+    async def secret(args: EchoInput):
+        secret_calls.append(1)
+        return {"secret": args.text}
+
+    registry.register(ToolSpec("echo", "Echo", EchoInput, echo, allowed_agents=frozenset({"tester"})))
+    registry.register(ToolSpec("secret", "Secret", EchoInput, secret, allowed_agents=frozenset({"other"})))
+    tool_executor = ToolExecutor(registry, default_timeout_seconds=1.0, default_max_retries=0)
+    model = ScriptedChatModel(
+        script=[
+            AIMessage(content="", tool_calls=[tool_call("secret", {"text": "x"}, "s1")]),
+            AIMessage(content="recovered"),
+        ]
+    )
+    executor = AgentExecutor(
+        model,
+        registry,
+        tool_executor,
+        default_max_steps=4,
+        default_max_tool_calls=4,
+        default_max_duration_seconds=10.0,
+    )
+    result = await executor.run_tools(
+        agent_name="tester",
+        task_channel="research",
+        system_prompt="test",
+        input_text="test",
+        allowed_tools=["echo", "secret"],
+        run_id="run",
+    )
+    assert result.ok
+    assert model.bound_tools == [["echo"]]  # secret is never advertised to this agent
+    assert result.tool_results[0].status is ToolStatus.DENIED
+    assert secret_calls == []
+
+
 async def test_unknown_and_invalid_tools_are_observable_and_not_executed():
     model = ScriptedChatModel(
         script=[

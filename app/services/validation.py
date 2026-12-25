@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from app.models.itinerary import CostCategory, DailyItinerary, ItineraryItem, TravelPlan
 from app.models.review import IssueCategory, IssueSeverity, ReviewIssue, ReviewResult
-from app.models.travel import TravelPace, TravelRequest
+from app.models.travel import TravelRequest
 from app.services.budget import recompute_plan_costs
 from app.services.pricing import PACE_MAX_MAJOR_ACTIVITIES, PACE_MAX_TOTAL_ITEMS
 
@@ -444,4 +444,4 @@ def validate_plan(plan: TravelPlan, request: TravelRequest | None = None) -> Rev
     )
 
 
-__all__ = ["validate_plan", "parse_opening_hours", "TravelPace"]
+__all__ = ["validate_plan", "parse_opening_hours"]

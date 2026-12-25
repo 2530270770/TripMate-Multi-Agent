@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Sequence
+from typing import Callable, Sequence
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
@@ -53,13 +53,11 @@ class AgentExecutor:
             model_retry_backoff_seconds=model_retry_backoff_seconds,
         )
 
-    def _budget(
-        self, budget: BudgetManager | None, max_steps: int | None = None, *, steps: int | None = None
-    ) -> BudgetManager:
+    def _budget(self, budget: BudgetManager | None, max_steps: int | None = None) -> BudgetManager:
         if budget is not None:
             budget.start()
             return budget
-        effective_steps = steps if steps is not None else (max_steps or self.default_max_steps)
+        effective_steps = max_steps or self.default_max_steps
         manager = BudgetManager(
             ExecutionBudget(
                 max_steps=max(1, effective_steps),
@@ -128,4 +126,4 @@ class AgentExecutor:
         )
 
 
-__all__ = ["AgentExecutor", "Any"]
+__all__ = ["AgentExecutor"]

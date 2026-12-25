@@ -7,7 +7,6 @@ List channels written by parallel branches use reducers.
 
 from __future__ import annotations
 
-import operator
 from typing import Annotated, Any, TypedDict
 
 from app.models.travel import TravelRequest
@@ -103,4 +102,4 @@ def make_initial_state(
     }
 
 
-__all__ = ["TravelState", "make_initial_state", "operator"]
+__all__ = ["TravelState", "make_initial_state"]

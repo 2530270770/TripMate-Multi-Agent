@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.models.travel import BudgetBasis, TravelPace, TravelRequest, TravelRequestDraft
+from app.models.travel import TravelPace, TravelRequest, TravelRequestDraft
 
 REQUIRED_FIELDS: tuple[str, ...] = (
     "destinations",
@@ -133,20 +132,3 @@ def apply_request_updates(base: TravelRequest, updates: dict[str, Any]) -> Trave
     # Pydantic validates the merged result (cross-field rules included).
     return TravelRequest.model_validate(data)
 
-
-def budget_basis_from_text(text: str) -> BudgetBasis | None:
-    """Small deterministic helper for tests and clarification parsing."""
-    lowered = text.lower()
-    per_person_markers = ("人均", "每人", "per person", "per-person", "pp")
-    total_markers = ("总共", "总预算", "一共", "总计", "total", "whole group", "group budget")
-    if any(marker in lowered for marker in per_person_markers):
-        return BudgetBasis.PER_PERSON
-    if any(marker in lowered for marker in total_markers):
-        return BudgetBasis.TOTAL
-    return None
-
-
-def decimal_or_none(value: Any) -> Decimal | None:
-    if value is None or value == "":
-        return None
-    return Decimal(str(value).replace(",", ""))

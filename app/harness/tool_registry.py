@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Sequence
 
 from langchain_core.tools import BaseTool, StructuredTool
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from app.core.exceptions import DuplicateToolError, ToolNotAllowedError, ToolNotFoundError, ToolUnavailableError
 
