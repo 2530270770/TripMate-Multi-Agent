@@ -229,21 +229,43 @@ def test_review_result_derives_passed_from_errors():
     assert combined.passed is False
 
 def test_requested_destinations_must_all_have_itinerary_days(sample_request):
-    request = TravelRequest.model_validate({**sample_request_data(), "destinations": ["Osaka", "Kyoto"]})
+    request = TravelRequest.model_validate(
+        {**sample_request_data(), "destinations": ["Osaka", "Kyoto"]}
+    )
     osaka = make_place("osaka-1", city="Osaka", cost="0")
     day1, day2 = date(2026, 5, 1), date(2026, 5, 2)
-    plan = make_plan(request, [(day1, "Osaka", [make_item(day1, osaka)]), (day2, "Osaka", [make_item(day2, osaka)])])
+    plan = make_plan(
+        request,
+        [
+            (day1, "Osaka", [make_item(day1, osaka)]),
+            (day2, "Osaka", [make_item(day2, osaka)]),
+        ],
+    )
     result = validate_plan(plan)
     assert not result.passed
-    assert any("Requested destination 'Kyoto' has no itinerary days" in issue.description for issue in result.errors)
+    assert any(
+        "Requested destination 'Kyoto' has no itinerary days" in issue.description
+        for issue in result.errors
+    )
+
 
 def test_place_city_must_match_daily_itinerary_city(sample_request):
     kyoto_place = make_place("kyoto-1", city="Kyoto", cost="0")
     day1, day2 = date(2026, 5, 1), date(2026, 5, 2)
-    plan = make_plan(sample_request, [(day1, "Osaka", [make_item(day1, kyoto_place)]), (day2, "Osaka", [make_item(day2, make_place("osaka-2", cost="0"))])])
+    plan = make_plan(
+        sample_request,
+        [
+            (day1, "Osaka", [make_item(day1, kyoto_place)]),
+            (day2, "Osaka", [make_item(day2, make_place("osaka-2", cost="0"))]),
+        ],
+    )
     result = validate_plan(plan)
     assert not result.passed
-    assert any("belongs to 'Kyoto' but is scheduled on a 'Osaka' day" in issue.description for issue in result.errors)
+    assert any(
+        "belongs to 'Kyoto' but is scheduled on a 'Osaka' day" in issue.description
+        for issue in result.errors
+    )
+
 
 def test_repeated_place_and_missing_source_ref_are_reported(sample_request):
     place = make_place("repeat-1", cost="0")
@@ -252,7 +274,19 @@ def test_repeated_place_and_missing_source_ref_are_reported(sample_request):
     second = make_item(day1, place, start="11:00", end="12:00")
     first.source_refs = []
     second.source_refs = []
-    plan = make_plan(sample_request, [(day1, "Osaka", [first, second]), (day2, "Osaka", [make_item(day2, make_place("repeat-2", cost="0"))])])
+    plan = make_plan(
+        sample_request,
+        [
+            (day1, "Osaka", [first, second]),
+            (day2, "Osaka", [make_item(day2, make_place("repeat-2", cost="0"))]),
+        ],
+    )
     result = validate_plan(plan)
-    assert any("scheduled more than once on 2026-05-01" in issue.description for issue in result.issues)
-    assert any("Source reference for 'Place repeat-1' is missing" in issue.description for issue in result.issues)
+    assert any(
+        "scheduled more than once on 2026-05-01" in issue.description
+        for issue in result.issues
+    )
+    assert any(
+        "Source reference for 'Place repeat-1' is missing" in issue.description
+        for issue in result.issues
+    )
