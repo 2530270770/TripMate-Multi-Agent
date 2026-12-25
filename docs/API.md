@@ -2,7 +2,7 @@
 
 基础地址：`http://127.0.0.1:8000`；交互式文档：`/docs`（OpenAPI JSON：`/openapi.json`）；健康检查：`GET /health`。
 
-默认配置为离线 Mock 模式：去重后的数据均为合成演示数据（`data_origin=mock`），模型费用/时长为估算，不代表实时或已核验信息。接口不会返回原始 Provider 异常或密钥。
+默认旅行数据 Provider 为真实开放数据模式（`TOOL_PROVIDER=live`），使用 OpenStreetMap、Open-Meteo、OSRM-compatible routing 与 Wikipedia；LLM Provider 独立配置，默认 `LLM_PROVIDER=mock`。只有显式设置 `TOOL_PROVIDER=mock` 才使用合成演示数据（`data_origin=mock`）。实时数据仍受公共服务覆盖范围、限流与更新时间影响；未知价格/时长不会伪装成已核验事实。接口不会返回原始 Provider 异常或密钥。
 
 ## 数据对象 `TripRecord`
 
@@ -102,6 +102,9 @@
 - `follow=true`（默认）：先回放已持久化事件，再跟随实时事件；当 trip 进入完成/失败/等待用户输入状态且没有更多事件时结束流。
 - `follow=false`：只回放现有事件后结束。
 - `after_id=N`：只返回 `event_id > N` 的事件。
+- 标准 SSE 重连头 `Last-Event-ID: N`：在未提供 `after_id` 时作为恢复游标；若两者同时提供，以 `after_id` 为准。
+- 实时订阅队列有界；慢客户端导致队列溢出时，服务端从 SQLite 事件日志补发遗漏事件，不会无限累积内存队列。
+- 活跃连接在空闲时每 15 秒发送 SSE 注释心跳，避免代理将连接误判为空闲。
 
 响应 `text/event-stream`，每个事件：
 
