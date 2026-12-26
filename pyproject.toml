@@ -18,6 +18,7 @@ dependencies = [
     "streamlit>=1.38",
     "mcp>=2.4,<3",
     "pymilvus>=2.5",
+    "fastembed>=0.4",
 ]
 
 [dependency-groups]

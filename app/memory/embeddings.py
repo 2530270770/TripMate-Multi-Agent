@@ -1,12 +1,43 @@
-"""OpenAI-compatible embeddings client used by long-term memory."""
+"""Embedding providers for long-term memory: OpenAI-compatible HTTP and local ONNX models."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
+import threading
+from collections.abc import Callable, Iterable
+from typing import Any
 
 import httpx
 
 from app.core.exceptions import ProviderError, ProviderTimeoutError, ProviderUnavailableError
+
+logger = logging.getLogger("tripmate.memory.embeddings")
+
+
+def _validate_vectors(raw_vectors: Iterable[Any], expected: int, *, source: str) -> list[list[float]]:
+    """Validate count, numeric values, finiteness and consistent dimensions."""
+    vectors_raw = list(raw_vectors)
+    if len(vectors_raw) != expected:
+        raise ProviderError(f"{source} returned an unexpected number of embeddings.")
+    vectors: list[list[float]] = []
+    for raw in vectors_raw:
+        if raw is None:
+            raise ProviderError(f"{source} returned an empty embedding.")
+        try:
+            vector = [float(value) for value in raw]
+        except (TypeError, ValueError) as exc:
+            raise ProviderError(f"{source} returned a non-numeric embedding.") from exc
+        if not vector:
+            raise ProviderError(f"{source} returned an empty embedding.")
+        if not all(math.isfinite(value) for value in vector):
+            raise ProviderError(f"{source} returned a non-finite embedding value.")
+        vectors.append(vector)
+    dimension = len(vectors[0])
+    if any(len(vector) != dimension for vector in vectors):
+        raise ProviderError(f"{source} returned inconsistent vector dimensions.")
+    return vectors
 
 
 class OpenAICompatibleEmbeddings:
@@ -65,22 +96,83 @@ class OpenAICompatibleEmbeddings:
             raise ProviderError("Embedding API returned an unexpected number of embeddings.")
         if all(isinstance(row.get("index"), int) for row in rows):
             rows.sort(key=lambda row: row["index"])
-        vectors: list[list[float]] = []
-        for row in rows:
-            raw = row.get("embedding")
-            if not isinstance(raw, list) or not raw:
-                raise ProviderError("Embedding API returned an empty embedding.")
+        return _validate_vectors(
+            (row.get("embedding") for row in rows), len(texts), source="Embedding API"
+        )
+
+
+class LocalEmbeddings:
+    """Real local embeddings using fastembed (ONNX runtime, no API key).
+
+    The model is loaded lazily on first use; fastembed downloads it into
+    ``cache_dir`` once. Inference is serialized in a worker thread because
+    ONNX sessions are CPU-bound and a single model instance is shared.
+    """
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        cache_dir: str | None = None,
+        model_factory: Callable[[], Any] | None = None,
+    ) -> None:
+        if not model.strip():
+            raise ValueError("embedding model is required")
+        self.model = model.strip()
+        self.cache_dir = cache_dir
+        self._model_factory = model_factory
+        self._model: Any | None = None
+        self._lock = threading.Lock()
+
+    def _load_model(self) -> Any:
+        if self._model is not None:
+            return self._model
+        if self._model_factory is not None:
+            self._model = self._model_factory()
+            return self._model
+        try:
+            from fastembed import TextEmbedding
+        except ImportError as exc:
+            raise ProviderError(
+                "fastembed is not installed; run `uv sync` to use local embeddings."
+            ) from exc
+        try:
+            kwargs: dict[str, Any] = {"model_name": self.model}
+            if self.cache_dir:
+                kwargs["cache_dir"] = self.cache_dir
+            self._model = TextEmbedding(**kwargs)
+        except Exception as exc:
+            logger.warning(
+                "failed to load local embedding model %s: %s",
+                self.model,
+                type(exc).__name__,
+                exc_info=True,
+            )
+            raise ProviderError(
+                f"Local embedding model '{self.model}' could not be loaded ({type(exc).__name__})."
+            ) from exc
+        return self._model
+
+    def _embed_sync(self, texts: list[str]) -> list[list[float]]:
+        with self._lock:
+            model = self._load_model()
             try:
-                vector = [float(value) for value in raw]
-            except (TypeError, ValueError) as exc:
-                raise ProviderError("Embedding API returned a non-numeric embedding.") from exc
-            if not all(math.isfinite(value) for value in vector):
-                raise ProviderError("Embedding API returned a non-finite embedding value.")
-            vectors.append(vector)
-        dimension = len(vectors[0])
-        if dimension == 0 or any(len(vector) != dimension for vector in vectors):
-            raise ProviderError("Embedding API returned inconsistent vector dimensions.")
-        return vectors
+                raw = list(model.embed(texts))
+            except ProviderError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "local embedding inference failed: %s", type(exc).__name__, exc_info=True
+                )
+                raise ProviderError(
+                    f"Local embedding inference failed ({type(exc).__name__})."
+                ) from exc
+        return _validate_vectors(raw, len(texts), source="Local embedding model")
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        return await asyncio.to_thread(self._embed_sync, [str(text) for text in texts])
 
 
-__all__ = ["OpenAICompatibleEmbeddings"]
+__all__ = ["LocalEmbeddings", "OpenAICompatibleEmbeddings"]

@@ -30,9 +30,11 @@ services:
       MILVUS_URI: "${MILVUS_URI:-http://milvus:19530}"
       MILVUS_TOKEN: "${MILVUS_TOKEN:-}"
       MILVUS_COLLECTION: "${MILVUS_COLLECTION:-tripmate_user_memories}"
+      EMBEDDING_PROVIDER: "${EMBEDDING_PROVIDER:-openai}"
       EMBEDDING_MODEL: "${EMBEDDING_MODEL:-}"
       EMBEDDING_API_BASE: "${EMBEDDING_API_BASE:-}"
       EMBEDDING_API_KEY: "${EMBEDDING_API_KEY:-}"
+      EMBEDDING_CACHE_DIR: "${EMBEDDING_CACHE_DIR:-/data/fastembed_cache}"
     ports:
       - "8000:8000"
     volumes:

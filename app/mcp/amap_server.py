@@ -21,6 +21,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from app.core.logging import configure_logging
 from app.mcp.amap import AMAP_SOURCE, AmapClient, AmapGateway
 
 logger = logging.getLogger("tripmate.mcp.amap_server")
@@ -104,7 +105,10 @@ def create_server(gateway: AmapGateway, *, source: str = AMAP_SOURCE) -> MCPServ
 
 
 def main() -> None:
-    logging.basicConfig(stream=sys.stderr, level=os.environ.get("LOG_LEVEL", "WARNING"))
+    configure_logging(os.environ.get("LOG_LEVEL", "WARNING"))
+    # Never let HTTP request logs expose the Amap key embedded in query strings.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     api_key = (os.environ.get("AMAP_API_KEY") or "").strip()
     if not api_key:
         print(

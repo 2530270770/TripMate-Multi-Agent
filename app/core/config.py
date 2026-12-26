@@ -73,10 +73,13 @@ class Settings(BaseSettings):
     memory_min_score: float = Field(default=0.35, ge=-1.0, le=1.0)
     memory_max_items_per_trip: int = Field(default=20, ge=1, le=100)
     # OpenAI-compatible embeddings endpoint used by the memory store.
+    embedding_provider: Literal["openai", "local"] = "openai"
     embedding_model: str = ""
     embedding_api_base: str | None = None
     embedding_api_key: SecretStr | None = None
     embedding_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    # Required only for EMBEDDING_PROVIDER=local (real local fastembed ONNX model, no API key).
+    embedding_cache_dir: str = "data/fastembed_cache"
 
     # Harness limits
     max_agent_steps: int = Field(default=6, ge=1, le=30)
@@ -101,7 +104,9 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "tripmate"
 
-    @field_validator("llm_provider", "tool_provider", "memory_backend", "amap_mcp_transport")
+    @field_validator(
+        "llm_provider", "tool_provider", "memory_backend", "amap_mcp_transport", "embedding_provider"
+    )
     @classmethod
     def _normalize_provider(cls, value: str) -> str:
         return value.strip().lower()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from decimal import Decimal
+import logging
 
 import pytest
 from pydantic import BaseModel, Field
@@ -15,14 +15,13 @@ from app.core.exceptions import (
     ToolNotFoundError,
     ToolUnavailableError,
 )
-from app.core.logging import redact_mapping, redact_text
+from app.core.logging import SecretRedactionFilter, redact_mapping, redact_text
 from app.harness.budget_manager import BudgetManager, ExecutionBudget, replanning_allowed
 from app.harness.context_manager import ContextManager
 from app.harness.middleware import MiddlewareChain, TraceMiddleware
 from app.harness.tool_executor import ToolExecutor
 from app.harness.tool_registry import ToolRegistry, ToolSpec
 from app.models.execution import TokenUsage, ToolStatus
-from app.models.travel import TravelRequest
 
 
 class EchoInput(BaseModel):
@@ -158,7 +157,6 @@ async def test_executor_unknown_and_unauthorized_do_not_execute():
 
 
 async def test_executor_transient_retry_success_and_exhaustion():
-    calls: list[str] = []
     attempts = {"count": 0}
 
     registry = ToolRegistry()
@@ -249,7 +247,27 @@ def test_log_redaction_helpers():
     assert redacted["api_key"] == "***"
     assert "truncated" in redacted["prompt"]
     assert redact_text("token=abc123", secrets=["abc123"]) == "token=***"
+    assert "super-secret" not in redact_text(
+        "GET https://restapi.amap.com/v3/weather?city=北京&key=super-secret&output=JSON"
+    )
     assert len(redact_text("y" * 5000)) < 1100
+
+
+def test_log_filter_redacts_key_query_parameters(monkeypatch):
+    monkeypatch.setenv("AMAP_API_KEY", "amap-secret-value")
+    record = logging.LogRecord(
+        name="httpx",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="HTTP Request: GET %s",
+        args=("https://restapi.amap.com/v3/weather?city=北京&key=amap-secret-value",),
+        exc_info=None,
+    )
+    assert SecretRedactionFilter().filter(record) is True
+    rendered = record.getMessage()
+    assert "amap-secret-value" not in rendered
+    assert "key=***" in rendered
 
 
 def test_budget_manager_limits_and_tokens():

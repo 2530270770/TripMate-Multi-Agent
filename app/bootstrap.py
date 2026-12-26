@@ -92,7 +92,11 @@ def build_agent_suite(core: CoreDependencies) -> AgentSuite:
     settings = core.settings
     max_context = settings.max_context_chars
     supervisor = SupervisorAgent(core.agent_executor, max_context_chars=max_context)
-    research = ResearchAgent(core.agent_executor, max_context_chars=max_context)
+    # Research tool loops follow the configured agent step budget; real models with
+    # MCP + provider tools often need more than the old fixed 4-step cap to summarize.
+    research = ResearchAgent(
+        core.agent_executor, max_context_chars=max_context, max_steps=settings.max_agent_steps
+    )
     planner = PlannerAgent(
         core.agent_executor,
         max_context_chars=max_context,

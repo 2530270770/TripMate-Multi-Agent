@@ -13,7 +13,7 @@ from app.core.exceptions import (
     ProviderUnavailableError,
 )
 from app.memory.bootstrap import create_memory_service
-from app.memory.embeddings import OpenAICompatibleEmbeddings
+from app.memory.embeddings import LocalEmbeddings, OpenAICompatibleEmbeddings
 from app.memory.models import validate_user_id
 from app.memory.preferences import (
     build_recall_query,
@@ -242,6 +242,47 @@ async def test_embeddings_client_maps_errors_and_shape_problems():
         await provider.embed(["x", "y"])
 
 
+class FakeLocalModel:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self.fail = False
+        self.vectors: list[list[float]] = []
+
+    def embed(self, texts: list[str]):
+        self.calls.append(list(texts))
+        if self.fail:
+            raise RuntimeError("onnx failure")
+        return self.vectors or [[1.0, 2.0] for _ in texts]
+
+
+async def test_local_embeddings_lazy_loads_once_and_validates_output():
+    model = FakeLocalModel()
+    loads: list[int] = []
+
+    def factory():
+        loads.append(1)
+        return model
+
+    embedder = LocalEmbeddings(model="fake-local-model", cache_dir="unused", model_factory=factory)
+    assert loads == []
+    assert await embedder.embed([]) == []
+    assert loads == []
+    assert await embedder.embed(["第一段", "第二段"]) == [[1.0, 2.0], [1.0, 2.0]]
+    assert model.calls[0] == ["第一段", "第二段"]
+    assert await embedder.embed(["第三段"]) == [[1.0, 2.0]]
+    assert loads == [1]
+
+    model.fail = True
+    with pytest.raises(ProviderError):
+        await embedder.embed(["失败"])
+
+    bad = FakeLocalModel()
+    bad.vectors = [[1.0]]  # two inputs but only one vector
+    bad_embedder = LocalEmbeddings(model="bad", model_factory=lambda: bad)
+    with pytest.raises(ProviderError):
+        await bad_embedder.embed(["a", "b"])
+
+
 def test_memory_bootstrap_configuration(monkeypatch):
     disabled = Settings(app_env="test", memory_backend="disabled", _env_file=None)
     assert create_memory_service(disabled) is None
@@ -275,3 +316,30 @@ def test_memory_bootstrap_configuration(monkeypatch):
     service = create_memory_service(configured)
     assert isinstance(service, UserMemoryService)
     assert service.top_k == configured.memory_top_k
+
+    local = Settings(
+        app_env="test",
+        memory_backend="milvus",
+        embedding_provider="local",
+        embedding_model="BAAI/bge-small-zh-v1.5",
+        embedding_cache_dir="data/test-fastembed-cache",
+        llm_api_key=None,
+        embedding_api_key=None,
+        _env_file=None,
+    )
+    local_service = create_memory_service(local)
+    assert isinstance(local_service, UserMemoryService)
+    assert isinstance(local_service.embedder, LocalEmbeddings)
+    assert local_service.embedder.model == "BAAI/bge-small-zh-v1.5"
+    assert local_service.embedder.cache_dir == "data/test-fastembed-cache"
+
+    local_missing_model = Settings(
+        app_env="test",
+        memory_backend="milvus",
+        embedding_provider="local",
+        llm_api_key=None,
+        embedding_api_key=None,
+        _env_file=None,
+    )
+    with pytest.raises(ConfigurationError):
+        create_memory_service(local_missing_model)
