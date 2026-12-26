@@ -135,9 +135,43 @@ class ExecutionLoop:
             budget.check_time()
             remaining = budget.remaining_seconds()
             call_timeout = min(remaining, self.max_model_call_seconds)
+            message_chars = sum(
+                len(_content_to_text(getattr(message, "content", "")))
+                for message in messages
+            )
+            call_started = time.perf_counter()
+            logger.info(
+                "model_call_started model=%s input_chars=%d timeout_seconds=%.2f attempt=%d",
+                type(model).__name__,
+                message_chars,
+                call_timeout,
+                attempt,
+            )
             try:
-                return await asyncio.wait_for(model.ainvoke(messages), timeout=call_timeout)
+                response = await asyncio.wait_for(model.ainvoke(messages), timeout=call_timeout)
+                elapsed_ms = round((time.perf_counter() - call_started) * 1000, 3)
+                response_chars = len(_content_to_text(getattr(response, "content", "")))
+                usage = extract_llm_usage(response)
+                logger.info(
+                    "model_call_completed model=%s elapsed_ms=%.3f input_chars=%d output_chars=%d "
+                    "prompt_tokens=%s completion_tokens=%s",
+                    type(model).__name__,
+                    elapsed_ms,
+                    message_chars,
+                    response_chars,
+                    usage.prompt_tokens if usage else None,
+                    usage.completion_tokens if usage else None,
+                )
+                return response
             except (asyncio.TimeoutError, TimeoutError):
+                elapsed_ms = round((time.perf_counter() - call_started) * 1000, 3)
+                logger.warning(
+                    "model_call_timed_out model=%s elapsed_ms=%.3f input_chars=%d timeout_seconds=%.2f",
+                    type(model).__name__,
+                    elapsed_ms,
+                    message_chars,
+                    call_timeout,
+                )
                 if remaining <= self.max_model_call_seconds:
                     raise BudgetExceededError(
                         "duration",
