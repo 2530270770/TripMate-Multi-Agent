@@ -68,6 +68,57 @@ class TripService:
         return self.repository.list_versions(trip_id)
 
     # ------------------------------------------------------------------ writes
+    def prepare_trip(
+        self,
+        *,
+        query: str | None,
+        request: TravelRequest | None,
+        user_id: str | None = None,
+    ) -> TripRecord:
+        """Persist a running trip and its creation event without executing the workflow."""
+        try:
+            cleaned_user_id = validate_user_id(user_id)
+        except ValueError as exc:
+            raise InvalidUserInputError(f"user_id 无效：{exc}") from exc
+        trip_id = uuid4().hex
+        self.repository.create_trip(
+            trip_id,
+            thread_id=trip_id,
+            user_id=cleaned_user_id,
+            request=request,
+            status=TripStatus.RUNNING,
+        )
+        self._sink(
+            trip_id=trip_id,
+            type="trip_created",
+            message="Trip planning started",
+            data={"has_structured_request": request is not None},
+            agent="supervisor",
+        )
+        return self.require_trip(trip_id)
+
+    async def execute_trip_background(
+        self, trip_id: str, *, query: str | None, require_confirmation: bool | None = None
+    ) -> TripRecord:
+        """Execute a previously prepared trip; persist failures instead of leaking task errors."""
+        record = self.require_trip(trip_id)
+        if record.status is not TripStatus.RUNNING:
+            return record
+        try:
+            result = await self.runner.start(
+                session_id=record.thread_id,
+                trip_id=trip_id,
+                user_id=record.user_id,
+                user_request=query,
+                structured_request=record.request,
+                require_confirmation=require_confirmation,
+            )
+        except Exception:
+            logger.exception("background trip workflow failed: %s", trip_id)
+            self._record_failure(trip_id, "工作流执行失败，请稍后重试。")
+            return self.require_trip(trip_id)
+        return self._persist_result(trip_id, record.thread_id, result)
+
     async def create_trip(
         self,
         *,
