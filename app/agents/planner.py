@@ -45,7 +45,13 @@ def _compact_research_payload(research: ResearchBundle) -> dict:
             if counts.get(city, 0) >= limit_per_city:
                 continue
             counts[city] = counts.get(city, 0) + 1
-            selected.append(place.model_dump(mode="json", include=fields))
+            item = place.model_dump(mode="json", include=fields)
+            if item.get("description"):
+                item["description"] = item["description"][:180]
+            item["tags"] = item.get("tags", [])[:5]
+            if item.get("address"):
+                item["address"] = item["address"][:120]
+            selected.append(item)
         return selected
 
     return {
