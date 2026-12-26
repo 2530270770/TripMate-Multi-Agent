@@ -28,6 +28,7 @@ from frontend.api_client import (
     patch_trip,
     resume_trip,
     split_list,
+    stream_trip_events,
 )
 
 _STATUS_LABELS = {
@@ -69,7 +70,7 @@ def _safe_get_trip(base_url: str, trip_id: str) -> dict | None:
 
 def _submit_new_trip(base_url: str, payload: dict) -> None:
     try:
-        st.session_state["trip"] = create_trip(base_url, payload)
+        st.session_state["trip"] = create_trip(base_url, payload, background=True)
     except TripMateAPIError as exc:
         st.error(str(exc))
     except Exception as exc:
@@ -455,6 +456,72 @@ def render_edit_form(base_url: str, trip: dict) -> None:
         _patch_and_replan(base_url, trip["trip_id"], payload)
 
 
+_LIVE_EVENT_LABELS = {
+    "trip_created": "任务已创建，准备启动 Agent",
+    "requirements_started": "Supervisor：正在理解旅行需求",
+    "requirements_parsed": "Supervisor：需求理解完成",
+    "research_branch_started": "Research：正在并行调研",
+    "research_branch_completed": "Research：一个调研分支已完成",
+    "research_merge_started": "Research：正在汇总调研结果",
+    "research_merged": "Research：调研结果已汇总",
+    "plan_started": "Planner：正在生成行程",
+    "plan_created": "Planner：行程草案已生成",
+    "validation_started": "Validator：正在执行规则校验",
+    "validation_completed": "Validator：规则校验完成",
+    "semantic_review_started": "Reviewer：正在进行语义审核",
+    "semantic_review_completed": "Reviewer：语义审核完成",
+    "revision_feedback_started": "Supervisor：正在整理审核意见",
+    "replanning": "Supervisor：触发重新规划",
+    "confirmation_requested": "等待用户确认",
+    "workflow_completed": "工作流执行完成",
+    "workflow_failed": "工作流执行失败",
+}
+
+
+def render_live_progress(base_url: str, trip: dict) -> None:
+    """Consume the persisted SSE stream and show the currently executing workflow stage."""
+    trip_id = trip["trip_id"]
+    last_event_id = 0
+    with st.status("Agent 正在执行，请稍候…", expanded=True) as progress:
+        try:
+            for event in stream_trip_events(base_url, trip_id, last_event_id=last_event_id):
+                raw_id = event.get("event_id") or event.get("_sse_id")
+                if raw_id is not None:
+                    try:
+                        last_event_id = max(last_event_id, int(raw_id))
+                    except (TypeError, ValueError):
+                        pass
+                event_type = event.get("_event") or event.get("type") or "workflow_event"
+                label = _LIVE_EVENT_LABELS.get(event_type, event_type)
+                agent = event.get("agent")
+                progress.update(
+                    label=f"{label}" + (f" · {agent}" if agent else ""),
+                    state="running",
+                    expanded=True,
+                )
+                message = event.get("message")
+                if message:
+                    progress.write(message)
+                data = event.get("data") or {}
+                branch = data.get("branch")
+                if branch:
+                    progress.caption(f"调研分支：{branch}")
+        except Exception as exc:
+            progress.update(label="进度连接中断", state="error", expanded=True)
+            st.warning(
+                f"实时进度连接暂时中断（{type(exc).__name__}）。Agent 可能仍在后台运行；"
+                "可点击“刷新”重新获取状态。"
+            )
+            return
+
+    latest = _safe_get_trip(base_url, trip_id)
+    if latest is not None:
+        st.session_state["trip"] = latest
+        if latest.get("status") != "running":
+            st.rerun()
+        st.info("工作流仍在运行，刷新页面可重新连接进度流。")
+
+
 def render_trip(base_url: str) -> None:
     trip = st.session_state.get("trip")
     if not trip:
@@ -476,6 +543,10 @@ def render_trip(base_url: str) -> None:
             st.rerun()
     if trip.get("error"):
         st.error(trip["error"])
+    if trip.get("status") == "running":
+        render_live_progress(base_url, trip)
+        # Refresh the local snapshot after the SSE stream closes.
+        trip = st.session_state.get("trip", trip)
     render_memory(trip)
     render_pending(base_url, trip)
     plan = trip.get("plan")
@@ -512,7 +583,7 @@ def main() -> None:
         st.markdown(
             "**使用提示**\n\n"
             "- 在左侧确认或修改 API 地址。\n"
-            "- 提交表单后等待生成完成；真实 LLM/真实数据模式可能需要几分钟。\n"
+            "- 提交后会立即创建行程，页面通过 SSE 展示 Supervisor、Research、Planner、Reviewer 等阶段的实时进度。\n"
             "- 数据是 Mock、开放数据还是模型估算，以计划中的来源标注为准。"
         )
         st.caption("预算、时间冲突与可重试次数均由确定性代码处理；LLM 只负责语义与规划。")
