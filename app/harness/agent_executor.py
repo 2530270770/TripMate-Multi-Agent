@@ -34,6 +34,7 @@ class AgentExecutor:
         default_max_llm_retries: int = 1,
         max_model_repairs: int = 1,
         model_retry_backoff_seconds: float = 0.05,
+        max_model_call_seconds: float = 90.0,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
@@ -51,6 +52,7 @@ class AgentExecutor:
             middleware=self.middleware,
             max_model_repairs=max_model_repairs,
             model_retry_backoff_seconds=model_retry_backoff_seconds,
+            max_model_call_seconds=max_model_call_seconds,
         )
 
     def _budget(self, budget: BudgetManager | None, max_steps: int | None = None) -> BudgetManager:
@@ -111,6 +113,7 @@ class AgentExecutor:
         budget: BudgetManager | None = None,
         max_steps: int | None = None,
         result_validator: Callable[[BaseModel], str | None] | None = None,
+        max_output_tokens: int | None = None,
     ) -> AgentRunResult:
         """Run one structured-output agent call with bounded JSON repair attempts."""
         return await self.loop.run(
@@ -123,6 +126,7 @@ class AgentExecutor:
             allowed_tools=None,
             output_schema=schema,
             result_validator=result_validator,
+            max_output_tokens=max_output_tokens,
         )
 
 
