@@ -89,11 +89,13 @@ class PlannerAgent:
         max_context_chars: int = 16000,
         max_steps: int = 4,
         enable_transport_estimates: bool = True,
+        max_output_tokens: int = 3000,
     ) -> None:
         self.executor = executor
         self.max_context_chars = max_context_chars
         self.max_steps = max_steps
         self.enable_transport_estimates = enable_transport_estimates
+        self.max_output_tokens = max(512, max_output_tokens)
 
     async def plan(
         self,
@@ -186,6 +188,10 @@ class PlannerAgent:
             run_id=run_id,
             max_steps=self.max_steps,
             result_validator=validate_draft,
+            max_output_tokens=(
+                None if getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
+                else self.max_output_tokens
+            ),
         )
         if not result.ok or not isinstance(result.output, PlanDraft):
             return PlanResult(
