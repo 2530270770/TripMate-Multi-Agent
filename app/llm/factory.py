@@ -37,6 +37,10 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
         }
         if settings.llm_api_base:
             kwargs["base_url"] = settings.llm_api_base
+        if settings.is_deepseek_model:
+            # DeepSeek enables thinking by default. Planner selection is a bounded
+            # structured-output task, so explicitly disable reasoning tokens.
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         return ChatOpenAI(**kwargs)
     raise ConfigurationError(
         f"Unsupported LLM_PROVIDER '{provider}'. Use 'mock' (offline) or 'openai' (compatible API)."
