@@ -18,6 +18,19 @@ from app.services.cities import city_matches
 from app.services.planning import assemble_plan, materialize_planner_selection
 
 
+def _uses_mock_llm(executor) -> bool:
+    """Detect the configured model through lightweight executor decorators."""
+    current = executor
+    visited: set[int] = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        llm = getattr(current, "llm", None)
+        if llm is not None:
+            return getattr(llm, "_llm_type", "") == "mock-travel"
+        current = getattr(current, "inner", None)
+    return False
+
+
 class PlanResult(BaseModel):
     ok: bool
     plan: TravelPlan | None = None
@@ -191,9 +204,10 @@ class PlannerAgent:
 
         # The offline mock planner consumes a fully validated ResearchBundle.
         # Real LLMs receive the compact projection to reduce prompt tokens.
+        is_mock = _uses_mock_llm(self.executor)
         research_context = (
             research.model_dump(mode="json")
-            if getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
+            if is_mock
             else _compact_research_payload(research)
         )
         context = (
@@ -205,7 +219,6 @@ class PlannerAgent:
         )
         if recalled_preferences:
             context.set_extra("recalled_preferences", recalled_preferences)
-        is_mock = getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
         result = await self.executor.run_structured(
             agent_name=self.name,
             task_channel=TASK_PLAN,
