@@ -268,8 +268,14 @@ def test_sse_events_replay_and_after_id(api_client):
     assert events
     types = [event["_event"] for event in events]
     assert types[0] == "trip_created"
+    assert "requirements_started" in types
     assert "requirements_parsed" in types
+    assert types.count("research_branch_started") == 3
     assert types.count("research_branch_completed") == 3
+    assert "research_merge_started" in types
+    assert "plan_started" in types
+    assert "validation_started" in types
+    assert "semantic_review_started" in types
     assert "plan_finalized" in types
     assert "workflow_completed" in types
     assert all(event["trip_id"] == trip_id for event in events)
