@@ -26,6 +26,7 @@ def build_executor(
     max_duration: float = 10.0,
     max_tokens: int | None = None,
     max_llm_retries: int = 1,
+    max_model_call_seconds: float = 10.0,
 ) -> AgentExecutor:
     registry = ToolRegistry()
 
@@ -46,6 +47,7 @@ def build_executor(
         default_max_tokens=max_tokens,
         default_max_llm_retries=max_llm_retries,
         model_retry_backoff_seconds=0.0,
+        max_model_call_seconds=max_model_call_seconds,
     )
 
 
@@ -292,6 +294,21 @@ async def test_time_limit_fails_with_time_exceeded():
     )
     assert result.status is AgentRunStatus.TIME_EXCEEDED
     assert "duration limit" in (result.error_message or "")
+
+
+async def test_model_call_timeout_is_independent_of_task_duration():
+    model = ScriptedChatModel(script=[AIMessage(content='{"value": 1}')], delay=0.3)
+    executor = build_executor(model, max_duration=10.0, max_model_call_seconds=0.05)
+    result = await executor.run_structured(
+        agent_name="tester",
+        task_channel="plan_itinerary",
+        system_prompt="system",
+        input_text="input",
+        schema=Answer,
+        run_id="run",
+    )
+    assert result.status is AgentRunStatus.TIME_EXCEEDED
+    assert "Model call timed out after 0.05s" in (result.error_message or "")
 
 
 async def test_model_error_is_safe_and_transient_error_retried():
