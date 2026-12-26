@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.memory.models import validate_user_id
 from app.models.travel import TravelRequest
 
 
@@ -17,6 +18,16 @@ class TripCreatePayload(BaseModel):
     require_confirmation: bool | None = Field(
         default=None, description="Override REQUIRE_CONFIRMATION for this trip"
     )
+    user_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Stable user identifier used to scope long-term preference memory",
+    )
+
+    @field_validator("user_id")
+    @classmethod
+    def _validate_user_id(cls, value: str | None) -> str | None:
+        return validate_user_id(value)
 
     @field_validator("query")
     @classmethod

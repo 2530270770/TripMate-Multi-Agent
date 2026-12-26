@@ -8,8 +8,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.review import ReviewResult
+from app.memory.models import TripMemory
 from app.models.itinerary import TravelPlan
+from app.models.review import ReviewResult
 from app.models.travel import TravelRequest
 
 
@@ -58,6 +59,7 @@ class TripRecord(BaseModel):
     trip_id: str
     thread_id: str
     status: TripStatus
+    user_id: str | None = None
     request: TravelRequest | None = None
     plan: TravelPlan | None = None
     review: ReviewResult | None = None
@@ -66,6 +68,7 @@ class TripRecord(BaseModel):
     final_response: dict[str, Any] | None = None
     error: str | None = None
     trace: TripTrace = Field(default_factory=TripTrace)
+    memory: TripMemory = Field(default_factory=TripMemory)
     plan_version: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

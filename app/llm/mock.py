@@ -119,6 +119,9 @@ def _research_tool_calls(payload: dict[str, Any], tool_names: Sequence[str]) -> 
     except Exception:
         return []
     calls: list[dict[str, Any]] = []
+    restaurant_branch = "search_restaurants" in tool_names
+    attraction_branch = "search_attractions" in tool_names
+    tip_keywords = "美食" if restaurant_branch else "景点" if attraction_branch else None
     for destination in request.destinations:
         if "search_attractions" in tool_names:
             calls.append(
@@ -150,6 +153,20 @@ def _research_tool_calls(payload: dict[str, Any], tool_names: Sequence[str]) -> 
                 {
                     "name": "search_destination_info",
                     "args": {"destination": destination, "query": "transport and practical tips"},
+                }
+            )
+        if "maps_input_tips" in tool_names and tip_keywords:
+            calls.append(
+                {
+                    "name": "maps_input_tips",
+                    "args": {"keywords": tip_keywords, "city": destination},
+                }
+            )
+        if "maps_weather" in tool_names:
+            calls.append(
+                {
+                    "name": "maps_weather",
+                    "args": {"city": destination},
                 }
             )
     for call in calls:

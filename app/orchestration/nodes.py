@@ -92,6 +92,98 @@ class WorkflowNodes:
         for warning in state.get("requirement_warnings") or []:
             if warning not in plan.warnings:
                 plan.warnings.append(warning)
+        memory = state.get("user_memory")
+        if isinstance(memory, dict):
+            for warning in memory.get("warnings") or []:
+                if isinstance(warning, str) and warning not in plan.warnings:
+                    plan.warnings.append(warning)
+
+    @staticmethod
+    def _memory_state(state: TravelState) -> dict[str, Any]:
+        raw = state.get("user_memory")
+        if not isinstance(raw, dict):
+            return {"recalled": [], "stored_count": 0, "warnings": []}
+        return {
+            "recalled": list(raw.get("recalled") or []),
+            "stored_count": int(raw.get("stored_count") or 0),
+            "warnings": list(raw.get("warnings") or []),
+        }
+
+    async def _recall_memory(self, state: TravelState, request: TravelRequest) -> dict[str, Any]:
+        """Recall long-term preferences without blocking planning on memory failures."""
+        user_id = state.get("user_id")
+        memory_service = self.deps.memory
+        if not user_id or memory_service is None:
+            return {}
+        memory = self._memory_state(state)
+        try:
+            result = await memory_service.recall(user_id=user_id, request=request)
+        except Exception as exc:  # defensive: a memory bug must not fail planning
+            logger.warning("memory recall raised", exc_info=True)
+            recalled: list[Any] = []
+            warnings = [f"长期偏好记忆检索失败（{type(exc).__name__}），本次规划未使用历史偏好。"]
+        else:
+            recalled = [
+                item.model_dump(mode="json") if hasattr(item, "model_dump") else item
+                for item in result.items
+            ]
+            warnings = list(result.warnings)
+        memory["recalled"] = recalled
+        memory["warnings"] = _unique(warnings)
+        event_type = "memory_recall_failed" if warnings and not recalled else "memory_recalled"
+        self._emit(
+            state,
+            event_type,
+            "Long-term preferences recalled" if recalled else "Long-term memory not used for this run",
+            {"recalled": len(recalled), "warnings": warnings},
+            "supervisor",
+        )
+        return {"user_memory": memory}
+
+    async def _remember_memory(
+        self, state: TravelState, request: TravelRequest
+    ) -> tuple[dict[str, Any], list[str]]:
+        """Persist preferences from a completed plan; return patch and user-facing warnings."""
+        user_id = state.get("user_id")
+        memory_service = self.deps.memory
+        if not user_id or memory_service is None:
+            return {}, []
+        memory = self._memory_state(state)
+        feedback = [item for item in state.get("user_feedback") or [] if isinstance(item, str) and item.strip()]
+        try:
+            result = await memory_service.remember(
+                user_id=user_id,
+                request=request,
+                trip_id=state.get("trip_id") or state.get("session_id"),
+                feedback=feedback,
+                draft=state.get("draft"),
+            )
+        except Exception as exc:  # defensive: a memory bug must not change the plan outcome
+            logger.warning("memory write raised", exc_info=True)
+            stored_count = 0
+            warnings = [f"长期偏好记忆写入失败（{type(exc).__name__}），本次偏好未保存。"]
+        else:
+            stored_count = int(result.stored_count)
+            warnings = list(result.warnings)
+        memory["stored_count"] = int(memory.get("stored_count") or 0) + stored_count
+        memory["warnings"] = _unique([*(memory.get("warnings") or []), *warnings])
+        if warnings:
+            self._emit(
+                state,
+                "memory_write_failed",
+                "Long-term memory update failed",
+                {"stored": stored_count, "warnings": warnings},
+                "supervisor",
+            )
+        elif stored_count:
+            self._emit(
+                state,
+                "memory_updated",
+                "Long-term preferences updated",
+                {"stored": stored_count},
+                "supervisor",
+            )
+        return {"user_memory": memory}, warnings
 
     # ------------------------------------------------------------------ requirements
     async def parse_requirements(self, state: TravelState) -> dict[str, Any]:
@@ -141,6 +233,7 @@ class WorkflowNodes:
             self._emit(state, "workflow_failed", "Requirement parsing failed", {"error": patch["error"]}, "supervisor")
         elif parsed.check.request is not None:
             patch["travel_request"] = parsed.check.request.model_dump(mode="json")
+            patch.update(await self._recall_memory(state, parsed.check.request))
             self._emit(
                 state,
                 "requirements_parsed",
@@ -235,6 +328,7 @@ class WorkflowNodes:
             return patch
         if parsed.check.request is not None:
             patch["travel_request"] = parsed.check.request.model_dump(mode="json")
+            patch.update(await self._recall_memory(state, parsed.check.request))
             self._emit(
                 state,
                 "requirements_parsed",
@@ -349,12 +443,14 @@ class WorkflowNodes:
             message = f"规划输入无效（{type(exc).__name__}）。"
             return {"plan_error": message, "status": "running"}
         new_version = max(1, int(state.get("plan_version") or 0) + 1)
+        recalled_preferences = self._memory_state(state)["recalled"]
         try:
             result = await self.deps.planner.plan(
                 request=request,
                 research=research,
                 feedback=feedback,
                 previous_plan=previous,
+                recalled_preferences=recalled_preferences,
                 plan_version=new_version,
                 run_id=f"{session_id}:planner:{new_version}:{uuid4().hex[:6]}",
             )
@@ -570,10 +666,16 @@ class WorkflowNodes:
 
     async def finalize(self, state: TravelState) -> dict[str, Any]:
         plan = TravelPlan.model_validate(state["plan"])
+        request = TravelRequest.model_validate(state["travel_request"])
         review = ReviewResult.model_validate(state.get("combined_review") or {})
         self._apply_requirement_warnings(plan, state)
         final_plan = finalize_plan(plan, review)
+        memory_patch, memory_warnings = await self._remember_memory(state, request)
+        for warning in memory_warnings:
+            if warning not in final_plan.warnings:
+                final_plan.warnings.append(warning)
         patch = self._completed_patch(state, final_plan, review)
+        patch.update(memory_patch)
         self._emit(
             state,
             "plan_finalized",
@@ -647,7 +749,18 @@ class WorkflowNodes:
         final_plan = finalize_plan(
             plan, review, unresolved_after_attempts=attempts if review.errors else None
         )
+        memory_patch: dict[str, Any] = {}
+        memory_warnings: list[str] = []
+        request_data = state.get("travel_request")
+        if request_data:
+            memory_patch, memory_warnings = await self._remember_memory(
+                state, TravelRequest.model_validate(request_data)
+            )
+            for warning in memory_warnings:
+                if warning not in final_plan.warnings:
+                    final_plan.warnings.append(warning)
         patch = self._completed_patch(state, final_plan, review, error=error)
+        patch.update(memory_patch)
         self._emit(
             state,
             "plan_finalized",

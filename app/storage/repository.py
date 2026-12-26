@@ -14,16 +14,18 @@ from pathlib import Path
 from typing import Any
 
 from app.core.exceptions import TripNotFoundError
+from app.memory.models import TripMemory
 from app.models.execution import WorkflowEvent
 from app.models.itinerary import TravelPlan
 from app.models.review import ReviewResult
-from app.models.trip import PendingInput, TripRecord, TripStatus, TripTrace, TripVersionRecord
 from app.models.travel import TravelRequest
+from app.models.trip import PendingInput, TripRecord, TripStatus, TripTrace, TripVersionRecord
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS trips (
     trip_id TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL,
+    user_id TEXT,
     status TEXT NOT NULL,
     request_json TEXT,
     plan_json TEXT,
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS trips (
     final_response_json TEXT,
     error TEXT,
     trace_json TEXT NOT NULL DEFAULT '{}',
+    memory_json TEXT NOT NULL DEFAULT '{}',
     plan_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -97,7 +100,18 @@ class SQLiteTripRepository:
                 except sqlite3.OperationalError:
                     pass
             self._conn.executescript(_SCHEMA)
+            self._migrate()
             self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first schema version to existing databases."""
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(trips)").fetchall()}
+        if "user_id" not in columns:
+            self._conn.execute("ALTER TABLE trips ADD COLUMN user_id TEXT")
+        if "memory_json" not in columns:
+            self._conn.execute(
+                "ALTER TABLE trips ADD COLUMN memory_json TEXT NOT NULL DEFAULT '{}'"
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -109,6 +123,7 @@ class SQLiteTripRepository:
         trip_id: str,
         *,
         thread_id: str | None = None,
+        user_id: str | None = None,
         request: TravelRequest | None = None,
         status: TripStatus | str = TripStatus.RUNNING,
     ) -> TripRecord:
@@ -118,14 +133,15 @@ class SQLiteTripRepository:
             self._conn.execute(
                 """
                 INSERT INTO trips (
-                    trip_id, thread_id, status, request_json, plan_json, review_json,
+                    trip_id, thread_id, user_id, status, request_json, plan_json, review_json,
                     warnings_json, pending_json, final_response_json, error, trace_json,
-                    plan_version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, NULL, NULL, '[]', NULL, NULL, NULL, '{}', 0, ?, ?)
+                    memory_json, plan_version, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, NULL, NULL, '[]', NULL, NULL, NULL, '{}', '{}', 0, ?, ?)
                 """,
                 (
                     trip_id,
                     thread_id or trip_id,
+                    user_id,
                     status_value,
                     _dumps(request.model_dump(mode="json") if request else None),
                     now,
@@ -139,10 +155,16 @@ class SQLiteTripRepository:
         trace_data = _loads(row["trace_json"], {}) or {}
         if not isinstance(trace_data, dict):
             trace_data = {}
+        memory_data = _loads(row["memory_json"], {}) or {}
+        try:
+            memory = TripMemory.model_validate(memory_data if isinstance(memory_data, dict) else {})
+        except ValueError:
+            memory = TripMemory()
         return TripRecord(
             trip_id=row["trip_id"],
             thread_id=row["thread_id"],
             status=TripStatus(row["status"]),
+            user_id=row["user_id"],
             request=TravelRequest.model_validate_json(row["request_json"]) if row["request_json"] else None,
             plan=TravelPlan.model_validate_json(row["plan_json"]) if row["plan_json"] else None,
             review=ReviewResult.model_validate_json(row["review_json"]) if row["review_json"] else None,
@@ -154,6 +176,7 @@ class SQLiteTripRepository:
                 agent_records=trace_data.get("agent_records") or [],
                 tool_records=trace_data.get("tool_records") or [],
             ),
+            memory=memory,
             plan_version=int(row["plan_version"] or 0),
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"]),
@@ -229,16 +252,25 @@ class SQLiteTripRepository:
                 "tool_records": state.get("tool_records") or [],
             }
             plan_version = plan.plan_version if plan is not None else existing.plan_version
+            memory = existing.memory
+            memory_state = state.get("user_memory")
+            if isinstance(memory_state, dict):
+                try:
+                    memory = TripMemory.model_validate(memory_state)
+                except ValueError:
+                    memory = existing.memory
+            user_id = state.get("user_id") or existing.user_id
             self._conn.execute(
                 """
                 UPDATE trips SET
-                    thread_id = ?, status = ?, request_json = ?, plan_json = ?, review_json = ?,
+                    thread_id = ?, user_id = ?, status = ?, request_json = ?, plan_json = ?, review_json = ?,
                     warnings_json = ?, pending_json = ?, final_response_json = ?, error = ?,
-                    trace_json = ?, plan_version = ?, updated_at = ?
+                    trace_json = ?, memory_json = ?, plan_version = ?, updated_at = ?
                 WHERE trip_id = ?
                 """,
                 (
                     thread_id,
+                    user_id,
                     status_value,
                     _dumps(request.model_dump(mode="json") if request else None),
                     plan.model_dump_json() if plan else None,
@@ -248,6 +280,7 @@ class SQLiteTripRepository:
                     _dumps(state.get("final_response")),
                     state.get("error"),
                     _dumps(trace),
+                    memory.model_dump_json(),
                     plan_version,
                     now,
                     trip_id,

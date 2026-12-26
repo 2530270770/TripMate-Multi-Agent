@@ -79,6 +79,12 @@ class ProviderError(TripMateError):
     code = "provider_error"
 
 
+class MemoryStoreError(TripMateError):
+    """Long-term preference memory (vector store / embeddings) failed safely."""
+
+    code = "memory_store_error"
+
+
 class BudgetExceededError(TripMateError):
     code = "budget_exceeded"
 

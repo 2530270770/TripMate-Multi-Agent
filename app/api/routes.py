@@ -34,6 +34,7 @@ async def create_trip(payload: TripCreatePayload, request: Request) -> TripRecor
     return await service.create_trip(
         query=payload.query,
         request=payload.request,
+        user_id=payload.user_id,
         require_confirmation=payload.require_confirmation,
     )
 

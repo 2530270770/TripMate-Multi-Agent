@@ -93,6 +93,7 @@ class WorkflowRunner:
         *,
         session_id: str,
         trip_id: str | None = None,
+        user_id: str | None = None,
         user_request: str | None = None,
         structured_request: Any | None = None,
         require_confirmation: bool | None = None,
@@ -101,6 +102,7 @@ class WorkflowRunner:
         initial = make_initial_state(
             session_id=session_id,
             trip_id=trip_id,
+            user_id=user_id,
             user_request=user_request,
             structured_request=structured_request,
             require_confirmation=(

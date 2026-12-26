@@ -19,10 +19,13 @@ from uuid import uuid4
 
 from app.bootstrap import build_agent_suite, build_core, build_workflow_dependencies
 from app.core.config import Settings, get_settings
+from app.mcp.runtime import AmapMCPRuntime
+from app.memory.bootstrap import create_memory_service
+from app.memory.models import validate_user_id
 from app.models.itinerary import TravelPlan
 from app.models.travel import BudgetBasis, TravelPace, TravelRequest
 from app.orchestration.graph import build_travel_graph
-from app.orchestration.runner import WorkflowRunResult, WorkflowRunner
+from app.orchestration.runner import WorkflowRunner, WorkflowRunResult
 from app.storage.checkpoint import create_checkpointer
 
 
@@ -127,12 +130,32 @@ def _state_json(state: dict[str, Any]) -> dict[str, Any]:
         "plan": state.get("plan"),
         "review": state.get("combined_review"),
         "final_response": state.get("final_response"),
+        "user_memory": state.get("user_memory"),
         "error": state.get("error"),
         "trace": {
             "agents": state.get("agent_records", []),
             "tools": state.get("tool_records", []),
         },
     }
+
+
+def format_memory(state: dict[str, Any]) -> str:
+    memory = state.get("user_memory") or {}
+    if not isinstance(memory, dict):
+        return ""
+    recalled = memory.get("recalled") or []
+    stored = int(memory.get("stored_count") or 0)
+    warnings = memory.get("warnings") or []
+    if not recalled and not stored and not warnings:
+        return ""
+    lines = ["长期偏好记忆："]
+    for item in recalled:
+        lines.append(f"- [召回/{item.get('memory_type')}] {item.get('content')}")
+    if stored:
+        lines.append(f"- 本次写入 {stored} 条偏好")
+    for warning in warnings:
+        lines.append(f"- 提示：{warning}")
+    return "\n".join(lines)
 
 
 def _print_run_result(result: WorkflowRunResult, *, as_json: bool) -> int:
@@ -167,6 +190,10 @@ def _print_run_result(result: WorkflowRunResult, *, as_json: bool) -> int:
     if result.state.get("plan"):
         plan = TravelPlan.model_validate(result.state["plan"])
         print(format_plan(plan))
+        memory_text = format_memory(result.state)
+        if memory_text:
+            print()
+            print(memory_text)
         print()
         print(format_trace(result.state.get("agent_records", []), result.state.get("tool_records", [])))
         return 0
@@ -216,12 +243,19 @@ async def _run_graph(
     confirm: bool,
     user_request: str | None = None,
     structured_request: TravelRequest | None = None,
+    user_id: str | None = None,
 ) -> int:
     core = build_core(settings)
-    suite = build_agent_suite(core)
-    deps = build_workflow_dependencies(core, suite)
+    runtime = AmapMCPRuntime(settings)
+    memory_service = None
     handle = await create_checkpointer(settings)
     try:
+        mcp_status = await runtime.start(core.registry)
+        if mcp_status.warning:
+            print(f"[MCP] {mcp_status.warning}", file=sys.stderr)
+        memory_service = create_memory_service(settings)
+        suite = build_agent_suite(core)
+        deps = build_workflow_dependencies(core, suite, memory=memory_service)
         graph = build_travel_graph(deps, checkpointer=handle.saver)
         runner = WorkflowRunner(
             graph,
@@ -230,17 +264,27 @@ async def _run_graph(
         session_id = uuid4().hex
         result = await runner.start(
             session_id=session_id,
+            user_id=user_id,
             user_request=user_request,
             structured_request=structured_request,
         )
         result = await _drive_pending(runner, result, session_id=session_id, interactive=interactive)
         return _print_run_result(result, as_json=as_json)
     finally:
+        if memory_service is not None:
+            await memory_service.aclose()
+        await runtime.aclose()
         await handle.aclose()
 
 
 async def _run_graph_plan(
-    query: str, *, interactive: bool, as_json: bool, settings: Settings, confirm: bool
+    query: str,
+    *,
+    interactive: bool,
+    as_json: bool,
+    settings: Settings,
+    confirm: bool,
+    user_id: str | None = None,
 ) -> int:
     return await _run_graph(
         settings,
@@ -248,6 +292,7 @@ async def _run_graph_plan(
         as_json=as_json,
         confirm=confirm,
         user_request=query,
+        user_id=user_id,
     )
 
 
@@ -280,13 +325,16 @@ async def _run_single_plan(query: str, *, interactive: bool, as_json: bool, sett
     return 0 if result.ok else 1
 
 
-async def _run_demo(*, as_json: bool, settings: Settings, interactive: bool, confirm: bool) -> int:
+async def _run_demo(
+    *, as_json: bool, settings: Settings, interactive: bool, confirm: bool, user_id: str | None = None
+) -> int:
     return await _run_graph(
         settings,
         interactive=interactive,
         as_json=as_json,
         confirm=confirm,
         structured_request=demo_request(),
+        user_id=user_id,
     )
 
 
@@ -299,6 +347,10 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
     plan_parser.add_argument("--confirm", action="store_true", help="Require confirmation before finalizing")
     plan_parser.add_argument(
+        "--user-id",
+        help="Stable user identifier for cross-session long-term preference memory",
+    )
+    plan_parser.add_argument(
         "--single",
         action="store_true",
         help="Use the M1 single-agent pipeline instead of the LangGraph workflow",
@@ -307,6 +359,10 @@ def build_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
     demo_parser.add_argument("--interactive", action="store_true", help="Answer confirmation prompts on stdin")
     demo_parser.add_argument("--confirm", action="store_true", help="Require confirmation before finalizing")
+    demo_parser.add_argument(
+        "--user-id",
+        help="Stable user identifier for cross-session long-term preference memory",
+    )
     return parser
 
 
@@ -324,10 +380,17 @@ def _configure_stdio() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        user_id = validate_user_id(getattr(args, "user_id", None))
+    except ValueError as exc:
+        parser.error(str(exc))
     settings = get_settings()
     if args.command == "plan":
         if args.single:
+            if user_id:
+                parser.error("--user-id is only supported by the LangGraph workflow (remove --single).")
             return asyncio.run(_run_single_plan(args.query, interactive=args.interactive, as_json=args.json, settings=settings))
         return asyncio.run(
             _run_graph_plan(
@@ -336,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                 as_json=args.json,
                 settings=settings,
                 confirm=args.confirm,
+                user_id=user_id,
             )
         )
     if args.command == "demo":
@@ -345,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
                 settings=settings,
                 interactive=args.interactive,
                 confirm=args.confirm,
+                user_id=user_id,
             )
         )
     return 2

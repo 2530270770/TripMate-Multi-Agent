@@ -41,6 +41,10 @@ RESEARCH_SYSTEM_PROMPT = """你是 TripMate 的 Research Agent，负责通过工
 - 搜索结果已经包含名称、地址、价格、开放时间与来源；通常不需要 get_place_details，只有缺少关键信息时才补充少量候选，且最多补充 3 个。
 - 完成必要查询后必须停止调用工具，直接用简短文字总结已收集的数据；不要为了凑步数继续调用工具。
 - 工具返回的 source_name / data_origin 是数据来源标识，请在总结中保留这些信息，尤其不要声称 Mock 数据是实时或已核验数据。
+- 如果工具列表提供高德 MCP 工具（maps_weather / maps_geo / maps_regeocode / maps_input_tips），可按需使用：
+  maps_weather 查询目的地天气，maps_geo 将地址解析为坐标，maps_regeocode 将坐标反查为行政区划，
+  maps_input_tips 按目的地城市关键词补充候选地点。
+- 调用 maps_input_tips 时必须在 city 参数中传入原目的地城市名；MCP 未返回价格、评分或开放时间时保持未知，不要编造。
 - 信息足够后停止调用工具，用简短文字总结已收集的数据（不需要 JSON）。
 """
 
@@ -54,7 +58,8 @@ PLANNER_SYSTEM_PROMPT = f"""你是 TripMate 的 Planner Agent，负责根据已�
 5. 如果 reviewer_feedback 非空，必须逐条处理其中的问题（例如预算超限、时间冲突、节奏过快）。
 6. 费用、预算合计和来源信息由后端代码计算，你只需要给出时间、place_id 和活动描述。
 7. 时间使用 HH:MM（24 小时制）；每天的活动不要重叠，并为交通预留时间。
-8. {_JSON_RULE}
+8. 如果上下文提供 recalled_preferences（用户长期偏好记忆），仅作为个性化参考；original_constraints 与 reviewer_feedback 的优先级更高。不得为了旧偏好违反当前预算、日期、人数、目的地或明确要求。
+9. {_JSON_RULE}
 
 输出 JSON 需要符合以下 JSON Schema（PlanDraft）：
 {json.dumps(PlanDraft.model_json_schema(), ensure_ascii=False)}

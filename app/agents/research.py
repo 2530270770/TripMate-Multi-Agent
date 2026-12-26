@@ -23,17 +23,34 @@ from app.models.travel import (
 from app.services.cities import canonical_city
 
 BRANCH_TOOLS: dict[str, tuple[str, ...]] = {
-    "attractions": ("search_attractions", "get_place_details"),
-    "restaurants": ("search_restaurants", "get_place_details"),
-    "context": ("get_weather", "search_destination_info", "search_route"),
+    "attractions": ("search_attractions", "get_place_details", "maps_input_tips"),
+    "restaurants": ("search_restaurants", "get_place_details", "maps_input_tips"),
+    "context": (
+        "get_weather",
+        "search_destination_info",
+        "search_route",
+        "maps_weather",
+        "maps_geo",
+        "maps_regeocode",
+    ),
 }
 
 BRANCH_INSTRUCTIONS: dict[str, str] = {
-    "attractions": "Search candidate attractions for every destination in original_constraints.",
-    "restaurants": "Search candidate restaurants for every destination in original_constraints.",
+    "attractions": (
+        "Search candidate attractions for every destination in original_constraints. "
+        "If maps_input_tips is available, also query it per destination with the exact destination "
+        "city and attraction keywords to enrich candidates."
+    ),
+    "restaurants": (
+        "Search candidate restaurants for every destination in original_constraints. "
+        "If maps_input_tips is available, also query it per destination with the exact destination "
+        "city and local-food keywords to enrich candidates."
+    ),
     "context": (
         "Fetch weather and supplementary destination info for every destination, and search intercity routes "
-        "between each consecutive destination pair when the provider supports the requested mode."
+        "between each consecutive destination pair when the provider supports the requested mode. "
+        "If Amap MCP tools are available, use maps_weather for destination weather, maps_geo to resolve "
+        "addresses to coordinates, and maps_regeocode to verify coordinates."
     ),
 }
 
@@ -205,14 +222,14 @@ class ResearchAgent:
     def _collect(tool_result: ToolExecutionResult, target: ResearchBranchResult) -> None:
         data = tool_result.data
         name = tool_result.tool_name
-        if name in {"search_attractions", "search_restaurants"}:
+        if name in {"search_attractions", "search_restaurants", "maps_input_tips"}:
             if not isinstance(data, list):
                 raise TypeError("expected a list of places")
             target.places.extend(Place.model_validate(item) for item in data)
         elif name == "get_place_details":
             if isinstance(data, dict):
                 target.places.append(Place.model_validate(data))
-        elif name == "get_weather":
+        elif name in {"get_weather", "maps_weather"}:
             if not isinstance(data, list):
                 raise TypeError("expected a list of weather records")
             target.weather.extend(WeatherInfo.model_validate(item) for item in data)

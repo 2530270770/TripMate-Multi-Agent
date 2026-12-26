@@ -15,11 +15,12 @@ from app.core.exceptions import (
     WorkflowExecutionError,
     WorkflowStateError,
 )
+from app.memory.models import validate_user_id
 from app.models.execution import WorkflowEvent
-from app.models.trip import TripRecord, TripStatus, TripVersionRecord
 from app.models.travel import TravelRequest
+from app.models.trip import TripRecord, TripStatus, TripVersionRecord
 from app.observability.events import EventBus, make_event_sink
-from app.orchestration.runner import WorkflowRunResult, WorkflowRunner
+from app.orchestration.runner import WorkflowRunner, WorkflowRunResult
 from app.services.requirements import apply_user_edit
 from app.storage.repository import SQLiteTripRepository
 
@@ -72,12 +73,21 @@ class TripService:
         *,
         query: str | None,
         request: TravelRequest | None,
+        user_id: str | None = None,
         require_confirmation: bool | None = None,
     ) -> TripRecord:
+        try:
+            cleaned_user_id = validate_user_id(user_id)
+        except ValueError as exc:
+            raise InvalidUserInputError(f"user_id 无效：{exc}") from exc
         trip_id = uuid4().hex
         thread_id = trip_id
         self.repository.create_trip(
-            trip_id, thread_id=thread_id, request=request, status=TripStatus.RUNNING
+            trip_id,
+            thread_id=thread_id,
+            user_id=cleaned_user_id,
+            request=request,
+            status=TripStatus.RUNNING,
         )
         self._sink(
             trip_id=trip_id,
@@ -90,6 +100,7 @@ class TripService:
             result = await self.runner.start(
                 session_id=thread_id,
                 trip_id=trip_id,
+                user_id=cleaned_user_id,
                 user_request=query,
                 structured_request=request,
                 require_confirmation=require_confirmation,
@@ -183,6 +194,7 @@ class TripService:
                 session_id=new_thread_id,
                 trip_id=trip_id,
                 structured_request=edited,
+                user_id=record.user_id,
                 require_confirmation=require_confirmation,
                 plan_version_start=plan_version_start,
             )

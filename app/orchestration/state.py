@@ -23,6 +23,7 @@ class TravelState(TypedDict, total=False):
     # Identity / input
     session_id: str
     trip_id: str
+    user_id: str | None
     user_request: str | None
     structured_request: dict[str, Any] | None
 
@@ -56,6 +57,9 @@ class TravelState(TypedDict, total=False):
     error: str | None
     final_response: dict[str, Any] | None
 
+    # Long-term memory recalled for this run / written when the plan finalizes
+    user_memory: dict[str, Any] | None
+
     # Human-in-the-loop controls (M4)
     require_confirmation: bool
     confirm_decision: str | None
@@ -66,6 +70,7 @@ def make_initial_state(
     *,
     session_id: str,
     trip_id: str | None = None,
+    user_id: str | None = None,
     user_request: str | None = None,
     structured_request: TravelRequest | dict[str, Any] | None = None,
     require_confirmation: bool | None = None,
@@ -79,6 +84,7 @@ def make_initial_state(
     return {
         "session_id": session_id,
         "trip_id": trip_id or session_id,
+        "user_id": user_id,
         "user_request": user_request,
         "structured_request": structured,
         "travel_request": None,
@@ -101,6 +107,7 @@ def make_initial_state(
         "status": "running",
         "error": None,
         "final_response": None,
+        "user_memory": {"recalled": [], "stored_count": 0, "warnings": []},
         "require_confirmation": bool(require_confirmation) if require_confirmation is not None else False,
         "confirm_decision": None,
         "user_feedback": [],

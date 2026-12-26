@@ -27,6 +27,8 @@ class WorkflowDependencies:
     require_confirmation: bool = False
     # Optional persistence hook (repository protocol implemented in M5)
     repository: Any | None = None
+    # Optional long-term preference memory (UserMemoryService)
+    memory: Any | None = None
 
     def emit(
         self,

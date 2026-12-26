@@ -25,6 +25,8 @@ def settings(tmp_path) -> Settings:
         database_path=str(tmp_path / "tripmate-test.db"),
         checkpoint_backend="memory",
         require_confirmation=False,
+        amap_mcp_enabled=False,
+        memory_backend="disabled",
     )
 
 

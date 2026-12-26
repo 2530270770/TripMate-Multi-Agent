@@ -60,6 +60,8 @@ def evaluation_settings() -> Settings:
         max_context_chars=60000,
         checkpoint_backend="memory",
         require_confirmation=False,
+        amap_mcp_enabled=False,
+        memory_backend="disabled",
     )
 
 

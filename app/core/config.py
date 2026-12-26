@@ -54,6 +54,30 @@ class Settings(BaseSettings):
     live_overpass_cache_ttl_seconds: float = Field(default=1800.0, gt=0, le=86400)
     live_negative_cache_ttl_seconds: float = Field(default=300.0, gt=0, le=3600)
 
+    # MCP: Amap (高德地图) tools over the Model Context Protocol.
+    # stdio launches the bundled Amap MCP server; streamable_http talks to a hosted MCP endpoint.
+    amap_mcp_enabled: bool = False
+    amap_mcp_transport: Literal["stdio", "streamable_http"] = "stdio"
+    amap_mcp_url: str = "https://mcp.amap.com/mcp"
+    amap_api_key: SecretStr | None = None
+    amap_mcp_tools: str = "maps_weather,maps_geo,maps_regeocode,maps_input_tips"
+    amap_mcp_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    amap_http_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+
+    # Long-term user preference memory (Milvus vector store).
+    memory_backend: Literal["disabled", "milvus"] = "disabled"
+    milvus_uri: str = "http://localhost:19530"
+    milvus_token: SecretStr | None = None
+    milvus_collection: str = "tripmate_user_memories"
+    memory_top_k: int = Field(default=5, ge=1, le=20)
+    memory_min_score: float = Field(default=0.35, ge=-1.0, le=1.0)
+    memory_max_items_per_trip: int = Field(default=20, ge=1, le=100)
+    # OpenAI-compatible embeddings endpoint used by the memory store.
+    embedding_model: str = ""
+    embedding_api_base: str | None = None
+    embedding_api_key: SecretStr | None = None
+    embedding_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+
     # Harness limits
     max_agent_steps: int = Field(default=6, ge=1, le=30)
     max_tool_calls: int = Field(default=12, ge=0, le=100)
@@ -77,7 +101,7 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str = "tripmate"
 
-    @field_validator("llm_provider", "tool_provider")
+    @field_validator("llm_provider", "tool_provider", "memory_backend", "amap_mcp_transport")
     @classmethod
     def _normalize_provider(cls, value: str) -> str:
         return value.strip().lower()
@@ -90,6 +114,29 @@ class Settings(BaseSettings):
     @property
     def llm_api_key_value(self) -> str | None:
         return self.llm_api_key.get_secret_value() if self.llm_api_key else None
+
+    @property
+    def amap_api_key_value(self) -> str | None:
+        return self.amap_api_key.get_secret_value() if self.amap_api_key else None
+
+    @property
+    def milvus_token_value(self) -> str | None:
+        return self.milvus_token.get_secret_value() if self.milvus_token else None
+
+    @property
+    def embedding_api_key_value(self) -> str | None:
+        """Dedicated embedding key, falling back to the LLM provider key."""
+        if self.embedding_api_key:
+            return self.embedding_api_key.get_secret_value()
+        return self.llm_api_key_value
+
+    @property
+    def embedding_api_base_value(self) -> str:
+        return self.embedding_api_base or self.llm_api_base or "https://api.openai.com/v1"
+
+    @property
+    def amap_tool_names(self) -> list[str]:
+        return [name.strip() for name in self.amap_mcp_tools.split(",") if name.strip()]
 
     @property
     def database_file(self) -> Path:

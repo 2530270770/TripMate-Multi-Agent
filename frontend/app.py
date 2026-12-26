@@ -140,6 +140,11 @@ def render_request_form(base_url: str) -> None:
             origin = st.text_input("出发地（可选）", "")
             transport = st.text_input("交通偏好（逗号分隔，可选）", "")
             accommodation = st.text_input("住宿偏好（逗号分隔，可选）", "")
+            user_id = st.text_input(
+                "用户 ID（可选，用于跨会话偏好记忆）",
+                "",
+                help="相同的用户 ID 会在不同会话/行程之间召回长期偏好；不会保存日期等一次性信息。",
+            )
         submitted = st.form_submit_button("生成行程", type="primary")
     if submitted:
         request_payload = {
@@ -157,10 +162,10 @@ def render_request_form(base_url: str) -> None:
             "accommodation_preferences": split_list(accommodation),
             "requirements": split_list(requirements),
         }
-        _submit_new_trip(
-            base_url,
-            {"request": request_payload, "require_confirmation": require_confirmation},
-        )
+        payload = {"request": request_payload, "require_confirmation": require_confirmation}
+        if user_id.strip():
+            payload["user_id"] = user_id.strip()
+        _submit_new_trip(base_url, payload)
 
 
 def render_pending(base_url: str, trip: dict) -> None:
@@ -277,6 +282,42 @@ def render_review(plan: dict) -> None:
     review = plan.get("review_status")
     if review == "unresolved_issues":
         st.error("仍有未解决问题：计划已返回，但未通过全部校验，请查看上面的问题列表。")
+
+
+def render_memory(trip: dict) -> None:
+    memory = trip.get("memory") or {}
+    recalled = memory.get("recalled") or []
+    stored = int(memory.get("stored_count") or 0)
+    warnings = memory.get("warnings") or []
+    if not recalled and not stored and not warnings:
+        return
+    with st.expander(
+        f"长期偏好记忆（召回 {len(recalled)} 条，本次写入 {stored} 条）",
+        expanded=bool(recalled),
+    ):
+        st.caption("长期偏好仅作为本次规划的参考，当前请求中的日期、预算、人数与明确要求优先。")
+        if recalled:
+            st.table(
+                [
+                    {
+                        "类型": item.get("memory_type"),
+                        "偏好内容": item.get("content"),
+                        "相似度": (
+                            f"{float(item['score']):.3f}"
+                            if isinstance(item.get("score"), (int, float))
+                            else "—"
+                        ),
+                        "来源行程": item.get("source_trip_id") or "—",
+                    }
+                    for item in recalled
+                ]
+            )
+        else:
+            st.write("本次没有召回历史偏好。")
+        if stored:
+            st.caption(f"已从本次需求写入或更新 {stored} 条长期偏好。")
+        for warning in warnings:
+            st.warning(warning)
 
 
 def render_sources(plan: dict) -> None:
@@ -435,6 +476,7 @@ def render_trip(base_url: str) -> None:
             st.rerun()
     if trip.get("error"):
         st.error(trip["error"])
+    render_memory(trip)
     render_pending(base_url, trip)
     plan = trip.get("plan")
     if plan:

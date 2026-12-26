@@ -121,6 +121,7 @@ def build_workflow_dependencies(
     hitl_enabled: bool = False,
     require_confirmation: bool | None = None,
     repository: Any | None = None,
+    memory: Any | None = None,
 ) -> WorkflowDependencies:
     return WorkflowDependencies(
         settings=core.settings,
@@ -134,4 +135,5 @@ def build_workflow_dependencies(
             core.settings.require_confirmation if require_confirmation is None else require_confirmation
         ),
         repository=repository,
+        memory=memory,
     )

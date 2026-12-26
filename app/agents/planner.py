@@ -49,6 +49,7 @@ class PlannerAgent:
         research: ResearchBundle,
         feedback: list[ReviewIssue] | None = None,
         previous_plan: TravelPlan | None = None,
+        recalled_preferences: list[dict] | None = None,
         plan_version: int = 1,
         run_id: str | None = None,
     ) -> PlanResult:
@@ -114,6 +115,8 @@ class PlannerAgent:
             .set_plan(previous_plan)
             .set_feedback(feedback or [])
         )
+        if recalled_preferences:
+            context.set_extra("recalled_preferences", recalled_preferences)
         result = await self.executor.run_structured(
             agent_name=self.name,
             task_channel=TASK_PLAN,

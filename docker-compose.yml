@@ -18,6 +18,21 @@ services:
       TOOL_TIMEOUT_SECONDS: "${TOOL_TIMEOUT_SECONDS:-10}"
       TOOL_MAX_RETRIES: "${TOOL_MAX_RETRIES:-1}"
       TOOL_RETRY_BACKOFF_SECONDS: "${TOOL_RETRY_BACKOFF_SECONDS:-0.05}"
+      # Optional Amap MCP tools (see docs/MCP.md)
+      AMAP_MCP_ENABLED: "${AMAP_MCP_ENABLED:-false}"
+      AMAP_MCP_TRANSPORT: "${AMAP_MCP_TRANSPORT:-stdio}"
+      AMAP_MCP_URL: "${AMAP_MCP_URL:-https://mcp.amap.com/mcp}"
+      AMAP_API_KEY: "${AMAP_API_KEY:-}"
+      AMAP_MCP_TOOLS: "${AMAP_MCP_TOOLS:-maps_weather,maps_geo,maps_regeocode,maps_input_tips}"
+      AMAP_MCP_TIMEOUT_SECONDS: "${AMAP_MCP_TIMEOUT_SECONDS:-20}"
+      # Optional Milvus long-term memory (see docs/MEMORY.md)
+      MEMORY_BACKEND: "${MEMORY_BACKEND:-disabled}"
+      MILVUS_URI: "${MILVUS_URI:-http://milvus:19530}"
+      MILVUS_TOKEN: "${MILVUS_TOKEN:-}"
+      MILVUS_COLLECTION: "${MILVUS_COLLECTION:-tripmate_user_memories}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:-}"
+      EMBEDDING_API_BASE: "${EMBEDDING_API_BASE:-}"
+      EMBEDDING_API_KEY: "${EMBEDDING_API_KEY:-}"
     ports:
       - "8000:8000"
     volumes:

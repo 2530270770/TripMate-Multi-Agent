@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.exceptions import (
     ConfigurationError,
     InvalidUserInputError,
+    MemoryStoreError,
     TripMateError,
     TripNotFoundError,
     WorkflowStateError,
@@ -48,6 +49,11 @@ def install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(ConfigurationError)
     async def _configuration_error(request: Request, exc: ConfigurationError) -> JSONResponse:
         return _response(500, exc.code, exc.message)
+
+    @app.exception_handler(MemoryStoreError)
+    async def _memory_error(request: Request, exc: MemoryStoreError) -> JSONResponse:
+        logger.warning("memory store request failed: %s", exc.message)
+        return _response(503, exc.code, exc.message)
 
     @app.exception_handler(TripMateError)
     async def _tripmate_error(request: Request, exc: TripMateError) -> JSONResponse:
