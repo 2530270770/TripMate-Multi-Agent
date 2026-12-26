@@ -116,9 +116,11 @@ async def stream_events(
                 if queue.empty():
                     record = repository.get_trip(trip_id)
                     if record is None or record.status.is_resting:
-                        # Allow a just-published event to land before deciding the stream is done.
+                        # The workflow may publish its terminal event just before persisting
+                        # the terminal trip status. Re-check after the short grace period.
                         await asyncio.sleep(0.05)
-                        if queue.empty():
+                        record = repository.get_trip(trip_id)
+                        if queue.empty() and (record is None or record.status.is_resting):
                             break
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15.0)
