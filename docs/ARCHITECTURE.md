@@ -8,7 +8,7 @@ TripMate 由五层组成，依赖方向自上而下：
 2. **LangGraph 编排**（`app/orchestration/`）：`TravelState`、节点、条件边、并行分支、有界重规划、检查点（M4）和人工中断/恢复。
 3. **Agent 角色**（`app/agents/`）：Supervisor、Research、Planner、Reviewer。Agent 只处理职责内输入输出，通过结构化契约协作。
 4. **Agent Harness**（`app/harness/`）：单个 Agent 的执行治理——`AgentExecutor`/`ExecutionLoop`、`ToolRegistry`、`ToolExecutor`、`ContextManager`、`BudgetManager`、Middleware 与执行记录。
-5. **工具、服务与持久化**（`app/tools/`、`app/services/`、`app/storage/`）：`TravelDataProvider` 适配器、确定性预算/校验/规划服务、SQLite 仓储与 Checkpointer。
+5. **工具、服务与持久化**（`app/tools/`、`app/mcp/`、`app/memory/`、`app/services/`、`app/storage/`）：`TravelDataProvider` 适配器、MCP 高德工具、确定性预算/校验/规划服务、长期记忆服务、SQLite 仓储与 Checkpointer。
 
 核心原则：**LLM 负责语言与语义推理；代码负责算术、时间重叠、预算上限、重试/步数/时长限制、循环上限与持久化。**
 
@@ -48,6 +48,7 @@ flowchart TD
 - `research_start` 通过静态边扇出到三个并行节点；三个分支都完成后才进入 `merge_research`（LangGraph superstep 屏障）。
 - Checkpointer 启用时（`WorkflowRunner` 始终使用），`clarify` 与 `confirm_plan` 通过 LangGraph `interrupt` 暂停，`Command(resume=...)` 以稳定 `thread_id=session_id` 恢复；无 Checkpointer 时澄清结束本次运行并返回问题、确认被跳过。
 - 每个研究分支拥有自己的工具白名单、超时/重试/预算和 `ResearchBranchResult`；失败降级为 `ResearchBundle.warnings`，不会编造数据。
+- 需求验证通过后，若提供 `user_id` 且启用长期记忆，节点调用 `UserMemoryService.recall()` 把偏好写入 `user_memory.recalled`；Planner 将其作为低优先级上下文（`recalled_preferences`）注入。完成时调用 `remember()` 写入/更新偏好；召回/写入失败只转为 warning，不阻塞工作流。
 - 初始计划版本为 1；每次成功生成新计划 `plan_version` 递增。重规划上限来自 `Settings.max_replanning_attempts`，由 `replanning_allowed()` 路由保证不会超限。
 - 经过上限后仍未解决的问题保留在 `TravelPlan.issues`、`review_status=unresolved_issues` 和 `final_response` 中，并写入警告。
 - 语义 Reviewer 调用失败、节点异常或最终审核结果缺失时，以 `ERROR` 级审核问题表示“审核未完成”，阻止系统将其标记为通过；工作流会按同一重规划上限重试，耗尽后显式返回 `unresolved_issues`。
@@ -56,11 +57,12 @@ flowchart TD
 
 `TravelState` 只保存 JSON 可序列化的 dict/list：
 
-- 输入与需求：`session_id`、`user_request`、`structured_request`、`travel_request`、`draft`、`missing_fields`、`clarification_question`、`requirement_warnings`。
+- 输入与需求：`session_id`、`trip_id`、`user_id`、`user_request`、`structured_request`、`travel_request`、`draft`、`missing_fields`、`clarification_question`、`requirement_warnings`。
 - 调研：`research_branches`（并行 append reducer）、`research`（合并后的 `ResearchBundle`）。
 - 计划与评审：`plan`、`plan_version`、`plan_error`、`deterministic_review`、`semantic_review`、`combined_review`、`replan_count`、`feedback`。
 - 轨迹：`agent_records`、`tool_records`（append reducer）。
 - 结果：`status`、`error`、`final_response`。
+- 长期记忆：`user_memory`（`recalled`、`stored_count`、`warnings`）。
 - 人工输入：`require_confirmation`、`confirm_decision`（`approved`/`rejected`）、`user_feedback`。
 
 Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理基础 JSON 类型。
@@ -76,7 +78,7 @@ Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理�
 
 ## 4. Agent Harness
 
-- **ToolRegistry**：工具注册/查询/元数据 schema、可用性、Agent 级白名单、重复注册拒绝。`to_langchain_tools` 只暴露授权工具的 schema，不执行工具。
+- **ToolRegistry**：工具注册/查询/元数据 schema、可用性、Agent 级白名单、重复注册拒绝。`to_langchain_tools` 只暴露授权工具的 schema，不执行工具。MCP 发现出的工具以同样方式注册，schema 从 MCP `inputSchema` 转为严格 Pydantic 参数模型。
 - **ToolExecutor**：解析 → 权限 → 参数校验 → 调用预算 → 超时执行 → 结果归一化 → 记录 → 仅对暂时性错误（超时、`TransientProviderError`）有限重试；参数/权限/未知工具不重试也不执行。
 - **ExecutionLoop**：系统提示 + 有界上下文 → 模型调用 → 工具调用/最终输出检测 → 步数/工具调用/时长/Token 预算 → 结构化输出校验与有限修复 → 最终响应。
 - **ContextManager**：分节保存原始约束、任务、调研证据、当前计划、评审反馈、执行摘要。总长度受限时会先裁剪调研/计划/反馈并标记 `_context_truncated`；**原始约束与任务永不裁剪**。
@@ -86,6 +88,7 @@ Pydantic 模型只在节点边界校验/转换；检查点与 API 只需处理�
 ## 5. 工具与数据来源
 
 - `TravelDataProvider` 协议定义六类数据接口：景点、餐厅、地点详情、天气、路线、目的地信息。`MockTravelProvider`（离线/测试/评估）与 `LiveOpenDataProvider`（`TOOL_PROVIDER=live`，真实公开数据）实现该协议。
+- **MCP 高德工具**（`app/mcp/`）：可选地在启动时连接 MCP Server（内置 stdio 服务器或远程 streamable HTTP），发现并注册 `maps_weather`、`maps_geo`、`maps_regeocode`、`maps_input_tips`；`allowed_agents` 仅允许 `research`，分支白名单进一步限制。天气与输入提示结果归一化为 `WeatherInfo` / `Place`，其余保留结构化结果和工具轨迹。详见 [MCP.md](MCP.md)。
 - 每个 `Place`/`WeatherInfo`/`DestinationInfo`/`RouteEstimate` 都必须带 `source_name`、`retrieved_at`、`data_origin`（`provider|mock|model_estimate|unknown`）；未知字段保持 `None`。
 - 当前所有 Mock 目录数据标注 `data_origin=mock`；本地交通费用与部分时长是 `model_estimate`（固定估算表，仅 CNY），不会与其它币种静默混合。
 - 计划输出与 UI 明确提示 Mock/估算数据，不把演示数据描述为实时或已核验信息。
@@ -145,3 +148,10 @@ WorkflowRunner -> LangGraph graph -> nodes -> EventSink (app/observability/event
 - `validate_plan()` 再次执行独立确定性校验：请求目的地是否全部覆盖、日程城市是否合法、地点城市是否与日程一致、重复地点和 `source_refs` 是否缺失。
 - `assemble_plan()` 根据日程中的城市切换检查 `ResearchBundle.routes`。路线缺失或字段不完整会转成计划警告；路线证据不会被误当成已确认的交通班次，也不会自动加入预算。
 - 这组校验形成双层保护：Planner 输出阶段尽早拦截，最终审核阶段防止后续节点或其他计划来源绕过约束。
+
+## 11. 长期记忆（可选）
+
+- `app/memory/`：确定性提取偏好（`preferences.py`）→ OpenAI 兼容 embeddings（`embeddings.py`）→ `MilvusMemoryStore`（`store.py`）→ `UserMemoryService`（`service.py`）。
+- 召回：`user_id` 过滤 + cosine 相似度、top-k 阈值筛选；结果以 `recalled_preferences` 进入 Planner 的 `ContextManager.extra`，不覆盖当前请求硬约束。写入：计划完成时按稳定 `memory_id` upsert；偏好来自请求字段与用户反馈，不让 LLM 决定记住什么。
+- 记忆关闭或失败时：关闭=不召回/不写；失败=显式 warning（计划警告、`TripRecord.memory.warnings`、SSE 事件）、不伪造记忆。Milvus 仅存向量与偏好文本；SQLite 保存 `user_id` 与每次 trip 的召回/写入摘要。
+- 详细配置、schema、限制与真实 Milvus 验证记录见 [MEMORY.md](MEMORY.md)。

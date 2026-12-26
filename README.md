@@ -2,7 +2,7 @@
 
 > 基于 **LangGraph + LangChain + Pydantic v2 + FastAPI + Streamlit** 的可运行工程：多个专业 Agent 协作收集旅行信息、规划行程、审核方案，并通过轻量级 **Agent Harness** 治理工具调用、上下文、执行预算与异常；支持 Checkpoint/HITL、SQLite 持久化、评估与演示 UI。
 
-**项目状态：M1–M8 核心工程能力已完成，当前进入 M9 真实数据验收与交付收尾。** 默认旅行数据 Provider 使用真实开放数据（`TOOL_PROVIDER=live`：OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key）；LLM 单独配置。测试可使用隔离的 Mock/fixture，但真实运行不应把合成数据当作旅行事实。配置见 [docs/LIVE.md](docs/LIVE.md)。
+**项目状态：M1–M10 工程能力已完成（M9 真实数据验收仍在收尾）。** 默认旅行数据 Provider 使用真实开放数据（`TOOL_PROVIDER=live`：OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key）；LLM 单独配置。测试可使用隔离的 Mock/fixture，但真实运行不应把合成数据当作旅行事实。配置见 [docs/LIVE.md](docs/LIVE.md)。新增可选能力：**MCP 高德地图工具**与**基于 Milvus 的长期用户偏好记忆**（[docs/MCP.md](docs/MCP.md)、[docs/MEMORY.md](docs/MEMORY.md)）。
 
 TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。
 
@@ -15,13 +15,15 @@ TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付�
 | 需求解析与完整性检查 | `app/agents/supervisor.py`、`app/services/requirements.py` | LLM/Mock 提取结构化字段；缺失关键信息时请求用户补充，不猜测 |
 | Multi-Agent 编排 | `app/orchestration/` | LangGraph 类型化状态、条件路由、并行调研分支、有限重规划、`interrupt`/resume |
 | Research 工具调用 | `app/tools/`、`app/services/providers.py`、`app/services/live_provider.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；按 Provider ID/城市+名称+地址去重，并为多城市行程主动检索城际路线 |
+| MCP 工具集成（高德地图） | `app/mcp/`、`app/agents/research.py` | 官方 MCP Python SDK；内置高德 MCP Server（`maps_weather` / `maps_geo` / `maps_regeocode` / `maps_input_tips`）或远程 streamable HTTP 端点；通过 LangChain Function Calling 决策调用，结果回写并归一化为 `WeatherInfo` / `Place`；Research 分支白名单与 Harness 参数校验/超时/重试/轨迹 |
 | Planner 结构化规划 | `app/agents/planner.py`、`app/services/planning.py` | 输出 `PlanDraft`（引用 research 的 place_id），代码组装 `TravelPlan` 并计算费用与来源 |
+| 长期偏好记忆（Milvus） | `app/memory/`、`app/orchestration/nodes.py`、`frontend/app.py` | 确定性偏好提取 → OpenAI 兼容 embeddings → Milvus 按 `user_id` 向量检索；跨会话召回后注入 Planner 上下文；完成后 upsert 更新；失败显式告警、不阻塞规划 |
 | Reviewer 双层审核 | `app/agents/reviewer.py`、`app/services/validation.py` | 确定性规则校验 + 语义 LLM 审核，合并为结构化 `ReviewResult` |
 | 有界重规划 | `app/orchestration/routing.py`、`app/orchestration/nodes.py` | 默认最多 2 次（可配置）；达到上限后返回最佳计划并保留未解决问题 |
 | Agent Harness | `app/harness/` | `AgentExecutor`/`ExecutionLoop`、工具注册/执行、上下文管理、预算、Middleware、执行记录 |
 | Reliability / HITL | `app/storage/checkpoint.py`、`app/orchestration/runner.py` | 内存/SQLite Checkpointer；缺失信息澄清中断、计划确认、用户修改校验与约束保留 |
-| API + 持久化 | `app/api/`、`app/storage/repository.py`、`app/main.py` | FastAPI；SQLite 保存 trip、计划版本、事件；SSE 事件回放/跟随 |
-| 演示 UI | `frontend/app.py` | Streamlit：提交需求、行程/费用/审核/来源/轨迹、澄清/确认、修改重规划 |
+| API + 持久化 | `app/api/`、`app/storage/repository.py`、`app/main.py` | FastAPI；SQLite 保存 trip、计划版本、事件、用户标识与召回/写入记忆摘要；SSE 事件回放/跟随；记忆查看与系统诊断端点 |
+| 演示 UI | `frontend/app.py` | Streamlit：提交需求、用户 ID、行程/费用/审核/来源/轨迹、长期偏好召回展示、澄清/确认、修改重规划 |
 | 评估 | `eval/` | 10 个 Mock 用例的数据集、确定性指标、JSON/Markdown 报告 |
 | 容器化 | `Dockerfile`、`docker-compose.yml` | API + UI 一键启动，SQLite 数据卷持久化 |
 
@@ -40,6 +42,9 @@ flowchart TB
     SUP --> H
     H --> T[ToolRegistry / ToolExecutor]
     T --> SVC[TravelDataProvider adapter / deterministic services]
+    T --> MCP[Amap MCP Server<br/>via MCP protocol]
+    G --> MEM[UserMemoryService]
+    MEM --> VS[(Milvus)]
     G --> CP[LangGraph Checkpointer<br/>memory or SQLite]
     API[FastAPI] --> SVC2[TripService]
     SVC2 --> REPO[SQLite Repository<br/>trips / versions / events]
@@ -52,6 +57,8 @@ flowchart TB
 - **Agent Harness** 负责单个 Agent 的执行治理：工具注册/权限/参数校验/超时/重试、执行循环、上下文、预算、Middleware 与记录。
 - **Agents** 只做各自职责内的输入输出，不直接访问数据库或 Provider SDK。
 - **Services** 实现确定性业务逻辑（预算、校验、组装、需求合并）与 Provider 适配器；**LLM 不负责算术与约束判定**。
+- **MCP** 是工具层的一种适配器：发现出的 Amap 工具注册进同一个 Harness，参数/权限/超时/重试/轨迹完全复用；高德 Key 只来自环境变量。
+- **长期记忆** 是可选服务：确定性提取偏好、embedding、Milvus 存储；只把召回结果作为 Planner 的低优先级上下文，当前约束优先；不可用时产生显式 warning。
 - **Storage** 分离应用计划存储（SQLite Repository）与工作流 Checkpoint 存储（LangGraph Checkpointer）。
 
 详细说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/HARNESS.md](docs/HARNESS.md)、[docs/RELIABILITY.md](docs/RELIABILITY.md)。
@@ -65,6 +72,10 @@ research_start → {research_attractions, research_restaurants, research_context
 semantic_review → finalize | (需要确认时) confirm_plan/interrupt | revision_feedback → plan (有界) | finalize_with_warnings
 clarify / confirm_plan 通过 LangGraph interrupt 暂停，Command(resume=...) 以稳定 thread_id 恢复
 ```
+
+需求通过后，若提供 `user_id` 且启用长期记忆，工作流会先按用户召回长期偏好并注入 Planner；完成
+`finalize` / `finalize_with_warnings` 时再写回偏好（失败只产生警告，不阻塞规划）。MCP 工具在
+Research 分支中按白名单可用，Planner / Reviewer / Supervisor 不能调用。
 
 ## 3. 快速开始
 
@@ -100,7 +111,7 @@ uv run streamlit run frontend/app.py
 
 - API：<http://127.0.0.1:8000>；OpenAPI 文档：<http://127.0.0.1:8000/docs>；健康检查：`/health`。
 - UI：<http://localhost:8501>（可通过 `TRIPMATE_API_URL` 或侧边栏修改 API 地址）。
-- 页面支持：填写需求、澄清补充、确认/拒绝并反馈、每日行程、费用明细与剩余预算、审核问题/警告、来源表、Agent/工具执行轨迹、SSE 事件回放、版本查看、修改需求并重新规划。
+- 页面支持：填写需求与可选用户 ID、澄清补充、确认/拒绝并反馈、每日行程、费用明细与剩余预算、审核问题/警告、来源表、长期偏好召回展示、Agent/工具执行轨迹、SSE 事件回放、版本查看、修改需求并重新规划。
 
 ### Docker Compose
 
@@ -110,6 +121,14 @@ docker compose up --build
 
 - API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Live 旅行数据 Provider + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。Compose 会把项目根目录 `.env` 中的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试等变量传入容器，因此默认会联网请求真实旅行数据服务。
 - 已在本机验证：`docker build -t tripmate:test .`、容器内 `/health` 与 `POST /api/trips`、`docker compose config -q`。
+
+长期偏好记忆需要 Milvus 与 embedding 服务，使用可选覆盖文件启动：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.milvus.yml up -d --build
+```
+
+然后在 `.env` 设置 `MEMORY_BACKEND=milvus`、`EMBEDDING_MODEL`、`EMBEDDING_API_KEY` 等（见 [docs/MEMORY.md](docs/MEMORY.md)）。
 
 更多演示步骤与预期结果见 [docs/DEMO.md](docs/DEMO.md)；完整环境与命令见 [docs/SETUP.md](docs/SETUP.md)。真实数据源验收命令见 [docs/LIVE.md](docs/LIVE.md)。
 
@@ -126,6 +145,33 @@ MAX_TASK_DURATION_SECONDS=360
 ```
 
 旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源、TTL 缓存策略与限制见 [docs/LIVE.md](docs/LIVE.md)。
+
+### 高德 MCP 与长期偏好记忆（可选）
+
+**MCP 高德工具**（需要高德 Web 服务 Key）：
+
+```dotenv
+AMAP_MCP_ENABLED=true
+AMAP_MCP_TRANSPORT=stdio
+AMAP_API_KEY=你的高德Key
+```
+
+启动后 Research 分支可经 MCP 调用 `maps_weather` / `maps_geo` / `maps_regeocode` / `maps_input_tips`；
+也可用 `AMAP_MCP_TRANSPORT=streamable_http` 连接 `https://mcp.amap.com/mcp`。详见 [docs/MCP.md](docs/MCP.md)。
+
+**长期偏好记忆**（需要 Milvus 与 OpenAI 兼容 embedding 服务）：
+
+```dotenv
+MEMORY_BACKEND=milvus
+MILVUS_URI=http://localhost:19530
+EMBEDDING_MODEL=你的embedding模型
+EMBEDDING_API_BASE=https://你的兼容接口/v1
+EMBEDDING_API_KEY=你的密钥
+```
+
+同一 `user_id` 的下一次规划会召回并注入长期偏好；API 请求体、Streamlit 表单与 CLI `--user-id` 都可提供
+`user_id`。保存的偏好可通过 `GET /api/memories?user_id=...` 查看；`GET /api/system/status` 返回 MCP/记忆
+启用状态与安全诊断。详见 [docs/MEMORY.md](docs/MEMORY.md)。
 
 ## 4. 数据来源、Mock、真实模式与不确定性
 
@@ -162,8 +208,10 @@ MAX_TASK_DURATION_SECONDS=360
 uv run pytest
 ```
 
-历史一次本地回归记录：**142 passed in ~9.6s**（全部离线；Mock LLM/Provider，另含 live Provider 的 HTTP Mock 测试）。该记录早于当前分支最近的 Live Provider 响应校验修改，不代表本次修改已通过回归；当前环境尚未完成重新运行。覆盖：
+最近一次本地回归记录（2026-12-26）：**197 passed**（全部离线；Mock LLM/Provider、live Provider 的 HTTP Mock、MCP 测试用本地 stdio fake server、Milvus 用 fake client；真实 Milvus 另做手动集成验证）。覆盖：
 - 单元：Pydantic 校验、预算/校验规则、解析器、Provider 归一化与 Mock 来源、规划组装、工具注册/权限/参数/超时/重试/预算、ContextManager 约束保留、ExecutionLoop 限制（步数/工具调用/时长/Token/结构化修复）、候选校验器、路由、用户编辑约束保留、前端解析函数。
+- MCP：高德响应归一化与错误映射、MCP Server 工具契约、MCP schema→Pydantic 参数模型、stdio 协议往返、工具白名单/非法参数、Research 分支经 Harness 调用并合并 `WeatherInfo`/`Place`、运行时诊断。
+- 长期记忆：偏好提取与稳定 ID、embedding 请求/错误、Milvus schema/upsert/按用户过滤检索/维度冲突、跨会话召回注入 Planner、失败显式降级、API/持久化/旧 schema 迁移。
 - 集成：单 Agent 端到端、并行研究部分失败、LangGraph 成功/澄清/评审失败重规划/重规划上限/事件序列、确认/拒绝/连续拒绝、SQLite Checkpoint 跨重启恢复、API 全端点与错误格式、SSE 回放与 `after_id`、持久化与重启检索、eval runner。
 - E2E：完整请求 → 校验 → 持久化 → 检索；评审反馈触发重规划；重规划上限带未解决问题收尾。
 - UI：Streamlit AppTest 渲染、表单提交与计划展示（Mock API）；纯函数测试。
@@ -203,6 +251,11 @@ uv run python -m eval.runner
 | `LLM_MODEL` / `LLM_API_BASE` / `LLM_API_KEY` | 空 | `openai` 模式需要 model 与 key；密钥只通过环境变量提供 |
 | `TOOL_PROVIDER` | `live` | `live`（真实开放数据源）；Mock 仅用于隔离测试/离线评估 |
 | `LIVE_USER_AGENT` / `LIVE_HTTP_TIMEOUT_SECONDS` | 见 LIVE.md / `25` | 真实模式请求公开服务的 User-Agent 与 HTTP 超时 |
+| `AMAP_MCP_ENABLED` / `AMAP_MCP_TRANSPORT` / `AMAP_API_KEY` | `false` / `stdio` / 空 | 可选高德 MCP 工具；支持内置 stdio 服务器或远程 `streamable_http`，详见 MCP.md |
+| `AMAP_MCP_URL` / `AMAP_MCP_TOOLS` / `AMAP_MCP_TIMEOUT_SECONDS` | 官方端点 / 四个工具 / `20` | 远程 MCP 端点、启用的工具子集、MCP 调用超时 |
+| `MEMORY_BACKEND` / `MILVUS_URI` / `MILVUS_COLLECTION` | `disabled` / `http://localhost:19530` / `tripmate_user_memories` | 长期偏好记忆后端与 Milvus 集合；`disabled` 时不召回/写入 |
+| `EMBEDDING_MODEL` / `EMBEDDING_API_BASE` / `EMBEDDING_API_KEY` | 空 / 回退 LLM base / 回退 LLM key | 记忆使用的 OpenAI 兼容 embeddings 配置；启用 Milvus 时必须提供 model 与密钥 |
+| `MEMORY_TOP_K` / `MEMORY_MIN_SCORE` | `5` / `0.35` | 每次召回条数与 COSINE 相似度阈值 |
 | `MAX_AGENT_STEPS` | `6` | 单个 Agent 执行最大步数 |
 | `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
 | `MAX_TASK_DURATION_SECONDS` | `360` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
@@ -228,8 +281,10 @@ app/
   orchestration/       # LangGraph state、nodes、routing、graph、runner、dependencies
   harness/             # AgentExecutor、ExecutionLoop、ToolRegistry、ToolExecutor、ContextManager、BudgetManager、Middleware
   tools/               # 研究工具注册（经 ToolExecutor 执行）
+  mcp/                 # MCP 客户端/运行时、内置高德 MCP Server、工具注册与结果归一化
+  memory/              # 用户偏好提取、embedding、Milvus 存储、记忆服务与启动装配
   services/            # 确定性预算/校验/规划/需求、Mock/Live Provider 适配器、TripService
-  storage/             # SQLite 仓储、LangGraph Checkpointer 工厂
+  storage/             # SQLite 仓储（trip/版本/事件/记忆摘要，含旧库列迁移）、LangGraph Checkpointer 工厂
   observability/       # EventBus 与事件 sink
 frontend/              # Streamlit UI 与 HTTP 客户端
 eval/                  # 数据集、指标、运行器、报告
@@ -242,6 +297,8 @@ docs/                  # 架构、API、Harness、可靠性、评估、演示与
 - [架构说明](docs/ARCHITECTURE.md)
 - [环境与运行（CLI / API / UI / Docker）](docs/SETUP.md)
 - [API 接口与错误格式](docs/API.md)
+- [MCP 工具集成（高德地图）](docs/MCP.md)
+- [长期用户偏好记忆（Milvus）](docs/MEMORY.md)
 - [Agent Harness 说明](docs/HARNESS.md)
 - [可靠性与 Human-in-the-loop](docs/RELIABILITY.md)
 - [评估说明与结果](docs/EVALUATION.md)
@@ -262,6 +319,9 @@ docs/                  # 架构、API、Harness、可靠性、评估、演示与
 - UI 修改表单暴露预算、人数、节奏与反馈；其它字段修改可通过 API `updates`/`request` 提交。不包含地图可视化。
 - 评估在 Mock 模式下运行；确定性指标不等于真实业务准确性。语义质量未实现 LLM-as-a-Judge 自动评分。
 - 不实现真实预订/支付、酒店/机票库存、跨币种汇率换算；单次行程上限 30 天。
+- 高德 MCP 需要 `AMAP_API_KEY` 且受高德覆盖范围/配额约束；官方托管端点是否提供输入提示等工具以实际发现结果为准，缺失工具会在 `/api/system/status` 中提示。默认内置 stdio 服务器覆盖四个工具。
+- 长期记忆默认关闭，需要 Milvus 与真实 embedding 服务；单用户集合按 `user_id` 过滤（无用户认证，生产需与认证身份绑定）；当前无删除/编辑单条记忆的 API，EMBEDDING 维度需与已有集合一致。
+- 真实 LLM/MCP/embedding 的语义质量不在离线自动评估范围内；本环境验证了真实 Milvus 存储与 MCP 协议，但未用真实高德 Key 调用线上高德服务。
 
 ## License
 

@@ -294,3 +294,53 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-26 去大阪旅行�
 1. 在可联网环境运行 `uv run python -m scripts.live_smoke`，检查报告中的大阪/京都数据覆盖与错误。
 2. 若要验证完整真实 LLM 工作流，配置支持 tool calling 的模型后运行真实 CLI 请求；确认 Agent/Tool 轨迹、来源与 Reviewer 结果，不把 Mock LLM 测试当作真实模型验收。
 3. 将实际 Live Smoke 报告中的关键结果整理进交付记录。网络检查必须由真实运行环境执行，CI 只验证离线逻辑与脚本可编译。
+
+## M10 — MCP 高德工具与 Milvus 长期偏好记忆（已完成）
+
+**缺口分析**：对照项目描述，LangGraph 多 Agent、三路并行调研、双层审核、工具白名单、FastAPI/SQLite 持久化等均已实现；缺失的两项核心能力是 **MCP 协议接入高德地图** 与 **基于 Milvus 的用户长期记忆**。
+
+实现内容：
+
+- 依赖与配置：新增 `mcp>=2.4,<3`（使用 MCP 2.x `MCPServer`/`ClientSession` API）与 `pymilvus>=2.5`；`Settings` 增加高德 MCP（开关/传输/端点/Key/工具子集/超时）与记忆（Milvus/集合/embedding/top-k/阈值）配置；`.env.example` 与 Compose 环境变量同步。
+- MCP 集成（`app/mcp/`）：
+  - `amap.py`：高德 Web 服务适配器（天气、地理编码、逆地理编码、输入提示）；显式错误映射，Key 只经请求参数/环境变量传递。
+  - `amap_server.py`：随仓库提供的 MCP Server（四个工具，stdio），未知/缺失字段不补造。
+  - `client.py`：官方 MCP Python SDK 客户端，支持 `stdio` 与 `streamable_http`；工具发现分页、结果解析、安全错误分类与生命周期管理。
+  - `tools.py`：MCP `inputSchema` → 严格 Pydantic 参数模型；结果归一化为 `WeatherInfo` / `Place`；注册为 Harness `ToolSpec`（`allowed_agents={research}`，分支白名单在 `ResearchAgent` 中限制）。
+  - `runtime.py`：启动时连接并发现工具；不可用/缺失工具只产生安全 warning，写入 `/api/system/status`，不崩溃、不静默降级为合成数据。
+  - `ResearchAgent._collect` 支持 MCP 工具结果；Mock LLM 在工具可用时会发起 MCP 调用以便离线演示；提示词补充 MCP 使用规则与数据未知项约束。Harness 的执行循环仍负责模型决策 → 工具执行 → 结果回写 → Agent 汇总。
+- 长期记忆（`app/memory/` + 工作流/API/UI/CLI）：
+  - 确定性偏好提取（`pace`/`origin`/`interest`/`requirement`/`transport`/`accommodation`/`budget_style`/`feedback`），利用 draft 显式字段避免把默认节奏误记为偏好；稳定 `memory_id` 实现重复偏好 upsert。
+  - OpenAI 兼容 embeddings 客户端（严格校验响应数量/维度/有限值，错误安全映射）。
+  - `MilvusMemoryStore`：惰性建集合、按 `user_id` 过滤、COSINE 检索、相似度阈值、维度不一致显式失败；使用 `consistency_level="Strong"` 修复写后立即召回不可见的问题（真实 Milvus 验证发现并修复）。
+  - `UserMemoryService`：recall 注入 Planner 的 `ContextManager.extra.recalled_preferences`；完成后 remember 写入；失败转为 warning，不阻塞规划、不伪造记忆。
+  - 工作流：`TravelState`/`make_initial_state` 增加 `user_id`、`user_memory`；需求解析/澄清成功后召回；`finalize`/`finalize_with_warnings` 写入；新增 `memory_recalled`/`memory_recall_failed`/`memory_updated`/`memory_write_failed` 事件。
+  - API/持久化：`POST /api/trips` 接受 `user_id`；`TripRecord` 暴露 `user_id`、`memory`（召回/写入摘要）；SQLite 增加 `user_id`/`memory_json` 列并为旧库自动迁移；`GET /api/memories` 查看偏好；`GET /api/system/status` 返回 MCP/记忆安全诊断；`memory_store_error` → 503。
+  - UI/CLI：表单可选“用户 ID”并展示召回的长期偏好/写入条数/警告；`plan`/`demo` 支持 `--user-id`，文本输出与 JSON 状态包含记忆信息。
+- 文档：新增 [MCP.md](MCP.md)、[MEMORY.md](MEMORY.md)；更新 README、ARCHITECTURE、API、SETUP、`.env.example`、`docker-compose.yml`；新增可选 [docker-compose.milvus.yml](../docker-compose.milvus.yml)。
+- 测试（全部离线）：`tests/unit/test_mcp_amap.py`、`test_mcp_integration.py`（含真实 stdio MCP 协议往返，使用测试专用 fake server）、`tests/integration/test_mcp_workflow.py`；`tests/unit/test_memory.py`、`test_milvus_store.py`、`tests/integration/test_memory_workflow.py`（含跨会话召回注入、失败降级、API roundtrip、旧 SQLite 迁移）。
+
+验证命令与结果（2026-12-26，本机）：
+
+```bash
+uv run python -m compileall -q app eval tests
+uv run pytest
+uv run python -m app.cli demo --json      # TOOL_PROVIDER=mock LLM_PROVIDER=mock
+uv run python -m eval.runner              # 同上隔离环境
+docker compose config -q
+docker compose -f docker-compose.milvus.yml config -q
+```
+
+- `compileall`：通过。
+- `pytest`：**197 passed**（离线；新增 MCP/记忆测试全部通过）。
+- CLI / 评估：在 Mock Provider + Mock LLM 环境下，CLI demo 退出码 0；评估运行器退出码 0、10/10 用例满足期望。
+- 真实 Milvus 手动集成验证（Docker：`milvusdb/milvus:v2.6.27`、`milvusdb/minio:RELEASE.2024-12-18T13-15-44Z`、etcd v3.5.18；pymilvus 3.0.7）：集合自动创建、upsert、按 `user_id` 过滤的 COSINE 检索、用户隔离、list、同 ID 覆盖、维度冲突检测、service recall/remember 全部通过；临时集合已删除。首次验证发现 Milvus 默认最终一致性导致写后检索为空，已通过创建/检索/查询使用 `Strong` 一致性修复并复验通过。
+- 完整 FastAPI 应用 + 真实 Milvus 端到端验证（本地 OpenAI 兼容 embeddings 桩）：`create_app` 生命周期创建记忆服务，两次 `POST /api/trips`（同 `user_id`）分别得到 `stored_count=4 / recalled=0` 与 `recalled=4`，`GET /api/memories`、`GET /api/system/status` 正确，无 warnings；临时集合已删除。
+- 内置高德 MCP Server：使用假 Key 启动 stdio 子进程并成功发现四个工具（未发起真实高德请求）。
+- 未在本环境验证：真实高德 Key 的线上回调、真实 embedding 服务与真实 LLM 的语义质量；官方托管高德 MCP 端点的输入提示可用性（文档已说明需以内置 stdio server 为完整四工具方案）。
+
+当前已知限制（截至 M10）：
+
+- 记忆默认关闭；启用需 Milvus 与真实 embedding 服务；集合向量维度与模型绑定；无单条记忆删除/编辑 API；`user_id` 尚无认证绑定。
+- MCP 仅支持四个高德工具名；官方托管端点若缺少输入提示工具，会在 `missing_tools`/warning 中显式提示；远程工具返回非 JSON 时只能保留原始文本，无法归一化。
+- 真实 LLM/MCP/embedding 质量不在离线自动评估范围内；M10 验证使用真实 Milvus 与真实 MCP 协议，但高德调用使用 Mock HTTP/测试 Server。

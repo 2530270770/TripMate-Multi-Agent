@@ -6,7 +6,7 @@
 
 ```bash
 uv sync
-uv run pytest                      # 应看到 "142 passed"
+uv run pytest                      # 应看到 "197 passed"
 ```
 
 ## 1. 本地 CLI（最快）
@@ -196,3 +196,45 @@ uv run python -m app.cli plan "计划 2026-12-26 到 2026-12-27 去大阪旅行�
 5. 公开服务可能耗时较长或临时失败，日志中会看到重试；某分支失败时工作流可继续并带警告。
 
 真实模式的限制、数据来源署名与 API/UI 用法见 [LIVE.md](LIVE.md)。
+
+## 9. 高德 MCP 工具（可选）
+
+需要你自己的高德 Web 服务 Key（本仓库开发环境未提供，不执行真实高德调用）。在 `.env` 中：
+
+```dotenv
+AMAP_MCP_ENABLED=true
+AMAP_MCP_TRANSPORT=stdio
+AMAP_API_KEY=你的高德Key
+```
+
+启动 API/CLI 后：
+
+1. `GET /api/system/status` 中 `mcp.connected=true`，`available_tools` 列出 `maps_weather`、`maps_geo`、`maps_regeocode`、`maps_input_tips`。
+2. 提交中国城市行程（例如 “2026-05-01 到 2026-05-03 去北京旅行，2人，总预算5000元，喜欢历史，行程轻松”），查看 `trace.tool_records` 中 `tool_name` 以 `maps_` 开头的调用（`agent_name=research`）。
+3. `maps_input_tips` 的候选会出现在 `research.attractions`/`research.restaurants`，`source_name` 为高德来源、`data_origin=provider`；价格/评分/开放时间为空表示高德未提供，不会编造。
+4. 将 `AMAP_MCP_TOOLS` 改成只含部分工具，或用 `streamable_http` 连接官方端点，可验证工具发现/缺失诊断；未授权 Agent 或分支调用会得到 `denied`（见测试）。
+
+离线验证：`uv run pytest tests/unit/test_mcp_amap.py tests/unit/test_mcp_integration.py tests/integration/test_mcp_workflow.py`。更多说明见 [MCP.md](MCP.md)。
+
+## 10. 长期偏好记忆（可选）
+
+先启动 Milvus 并配置 embedding（见 [MEMORY.md](MEMORY.md)）：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.milvus.yml up -d --build
+```
+
+```dotenv
+MEMORY_BACKEND=milvus
+MILVUS_URI=http://localhost:19530
+EMBEDDING_MODEL=你的embedding模型
+EMBEDDING_API_BASE=https://你的兼容接口/v1
+EMBEDDING_API_KEY=你的密钥
+```
+
+1. 第一次规划：`POST /api/trips` 带 `"user_id": "demo-user"`（或在 UI 表单填写用户 ID，或 CLI `--user-id demo-user`）。响应 `memory.stored_count > 0`，`memory.recalled` 为空。
+2. 第二次规划：同一 `user_id`、不同 trip/会话，响应 `memory.recalled` 包含历史偏好与 `score`；Planner 的模型输入包含 `recalled_preferences`（可通过调试/测试观察）。
+3. `GET /api/memories?user_id=demo-user` 查看已保存偏好；`GET /api/system/status` 查看 `memory.enabled`。
+4. 断开 Milvus 或提供无效 embedding Key 再规划：流程仍完成，但 `plan.warnings`、`TripRecord.memory.warnings` 与 SSE 出现“长期偏好记忆检索/写入失败”提示，不会静默使用虚假记忆。
+
+离线验证：`uv run pytest tests/unit/test_memory.py tests/unit/test_milvus_store.py tests/integration/test_memory_workflow.py`。

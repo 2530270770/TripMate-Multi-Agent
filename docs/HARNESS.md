@@ -63,6 +63,7 @@ Agent 状态：`completed`、`max_steps_exceeded`、`tool_budget_exceeded`、`ti
 - 超预算时依次清理 `extra`、执行摘要（保留最后两条）、调研证据（各列表逐次减半）、上一版计划（先缩减每日条目，再缩减日期）、反馈尾部（至少保留 1 条）；并在顶层写入 `_context_truncated`。
 - 截断元数据不写入 research/plan 子模型，避免带 `extra="forbid"` 的 Pydantic 模型校验失败。
 - 默认字符预算 `MAX_CONTEXT_CHARS=60000`；可配置。
+- 长期偏好召回结果通过 `extra.recalled_preferences` 注入 Planner；它属于可裁剪的额外上下文，原始当前约束仍保留在 `original_constraints`。记忆缺失/失败不改变约束与预算判定。
 
 ## Middleware 与可观察性
 
@@ -78,8 +79,20 @@ Agent 状态：`completed`、`max_steps_exceeded`、`tool_budget_exceeded`、`ti
 3. 在 `build_tool_registry` 注册；在需要的 Agent 调用中通过 `allowed_tools` 白名单启用。
 4. 不要在 Agent 内直接 import provider SDK 或绕过 `ToolExecutor` 调用 handler。
 
+## MCP 工具
+
+MCP 工具复用同一 Harness 治理，不另造执行循环：
+
+1. 启动时 `MCPSessionClient` 通过官方 MCP SDK 连接 Server，调用 `list_tools` 获得工具名、描述与 JSON Schema。
+2. `app/mcp/tools.py` 把每个 `inputSchema` 转换为严格 Pydantic 模型（支持基础类型、数组、枚举、可空、默认值、别名；未知结构降级为 `Any`；默认额外字段禁止），未知/非法参数在执行前被 `ToolExecutor` 拒绝。
+3. `build_mcp_tool_specs` 生成 `ToolSpec` 并注册；`allowed_agents={research}` 且 Research 分支白名单进一步限制。Planner/Reviewer/Supervisor 无法看到或调用。
+4. handler 只做 `client.call_tool` 与结果归一化（天气→`WeatherInfo`，输入提示→`Place`）；超时、重试、预算、调用记录全部由 `ToolExecutor` 统一执行。
+5. MCP 协议/传输错误在客户端映射为 `ProviderTimeoutError` / `ProviderUnavailableError` / `ProviderError`；只有暂时性错误会被有限重试。MCP 启动失败只影响工具可用性与诊断状态，不影响其他 Agent 流程。
+
 ## 测试映射
 
 - 工具治理：`tests/unit/test_harness_tools.py`（注册/重复、权限、参数、超时、重试、预算、Middleware 拒绝、脱敏、上下文保留）。
 - 执行循环：`tests/unit/test_execution_loop.py`（步数/工具调用/时长/Token 限制、未知与未授权工具、参数错误、结构化修复、结果校验器、模型错误安全摘要）。
 - 集成：`tests/integration/test_single_agent.py`、`tests/integration/test_workflow.py`（真实 Mock 模型/工具调用路径、部分失败降级）。
+- MCP：`tests/unit/test_mcp_amap.py`、`tests/unit/test_mcp_integration.py`、`tests/integration/test_mcp_workflow.py`（schema 转换、stdio 协议往返、白名单、参数/权限拒绝、结果归一化与工作流合并）。
+- 记忆：`tests/unit/test_memory.py`、`tests/unit/test_milvus_store.py`、`tests/integration/test_memory_workflow.py`（`extra.recalled_preferences` 注入与失败降级）。

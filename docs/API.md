@@ -10,6 +10,7 @@
 |---|---|
 | `trip_id` | 稳定的旅行 ID |
 | `thread_id` | 当前工作流线程 ID（LangGraph Checkpoint）；每次 PATCH 重规划生成新线程 |
+| `user_id` | 可选用户标识；用于跨会话长期偏好记忆（未提供时为 `null`） |
 | `status` | `running` / `awaiting_clarification` / `awaiting_confirmation` / `completed` / `failed` |
 | `request` | 已验证的 `TravelRequest` 快照（需求不完整时可能为 `null`） |
 | `plan` | 最新 `TravelPlan`（含每日行程、费用、`review_status`、问题、警告、来源、`plan_version`） |
@@ -19,6 +20,7 @@
 | `final_response` | 终点响应摘要（成功/失败/未解决问题） |
 | `error` | 安全错误摘要（失败时非空） |
 | `trace` | `agent_records` 与 `tool_records`（步骤、状态、尝试次数、耗时、安全错误摘要） |
+| `memory` | 长期偏好摘要：`recalled`（本次召回，含 `score`）、`stored_count`（本次写入/更新条数）、`warnings` |
 | `plan_version` | 当前计划版本号（从 1 开始，每次成功重新生成递增；重规划尝试次数不直接等于版本号） |
 | `created_at` / `updated_at` | ISO 时间戳 |
 
@@ -26,7 +28,7 @@
 
 ### `POST /api/trips` — 创建旅行规划
 
-请求体必须且只能提供 `query`（自然语言）或 `request`（结构化 `TravelRequest`）之一，可选 `require_confirmation: true` 覆盖本 Trip 的确认策略。
+请求体必须且只能提供 `query`（自然语言）或 `request`（结构化 `TravelRequest`）之一，可选 `require_confirmation: true` 覆盖本 Trip 的确认策略；可选 `user_id`（1-64 位：字母/数字/Unicode 字母、`_`、`.`、`@`、`:`、`-`）用于长期偏好记忆。相同 `user_id` 的不同 trip 共享偏好；不提供时不召回也不写入。
 
 ```json
 {
@@ -42,7 +44,8 @@
     "travel_pace": "relaxed",
     "requirements": ["尽量不折返"]
   },
-  "require_confirmation": false
+  "require_confirmation": false,
+  "user_id": "demo-user"
 }
 ```
 
@@ -58,6 +61,7 @@
 - 需要确认：`status=awaiting_confirmation`，`pending_input.type=confirmation`，此时 `plan` 为待确认版本，尚未写入版本历史。
 - 完成：`status=completed`；若重试耗尽仍未通过校验，`plan.review_status=unresolved_issues`、`plan.issues` 与 `final_response.unresolved_errors` 明确暴露问题。
 - 失败：`status=failed`，`error` 与 `final_response` 包含安全错误摘要。
+- `memory` 字段：启用记忆且提供 `user_id` 时，召回结果在需求验证后填入 `recalled`；计划完成时写入偏好并更新 `stored_count`；记忆不可用/失败时 `warnings` 与计划警告会明确说明（不阻止规划）。
 
 ### `GET /api/trips/{trip_id}` — 检索
 
@@ -114,7 +118,32 @@ event: plan_created
 data: {"event_id": 12, "trip_id": "...", "type": "plan_created", "message": "Plan version 1 created", "agent": "planner", "data": {"plan_version": 1}, "timestamp": "..."}
 ```
 
-事件类型包括：`trip_created`、`requirements_parsed`、`clarification_required`、`clarification_waiting`、`research_branch_completed`、`research_merged`、`plan_created`、`validation_completed`、`semantic_review_completed`、`replanning`、`confirmation_requested`、`confirmation_approved`、`confirmation_rejected`、`plan_finalized`、`workflow_completed`、`workflow_failed`、`trip_updated`、`trip_resumed`。
+事件类型包括：`trip_created`、`requirements_parsed`、`clarification_required`、`clarification_waiting`、`research_branch_completed`、`research_merged`、`plan_created`、`validation_completed`、`semantic_review_completed`、`replanning`、`confirmation_requested`、`confirmation_approved`、`confirmation_rejected`、`plan_finalized`、`workflow_completed`、`workflow_failed`、`trip_updated`、`trip_resumed`，以及记忆相关的 `memory_recalled`、`memory_recall_failed`、`memory_updated`、`memory_write_failed`。
+
+### `GET /api/memories?user_id=...` — 查看长期偏好
+
+返回该用户已保存的偏好（最多 100 条，按创建时间倒序）：
+
+```json
+{"enabled": true, "items": [{"memory_id": "…", "user_id": "demo-user", "memory_type": "interest", "content": "用户兴趣偏好：美食", "source_trip_id": "…", "created_at": "…", "score": null}]}
+```
+
+- `MEMORY_BACKEND=disabled`（或未装配记忆服务）时返回 `{"enabled": false, "items": []}`。
+- Milvus 读取失败返回 `503 memory_store_error`。
+- 不返回 embedding 向量；`user_id` 校验失败返回 `422`。
+
+### `GET /api/system/status` — 可选集成诊断
+
+返回 MCP 与长期记忆的安全状态（不含密钥/URL Key）：
+
+```json
+{
+  "mcp": {"enabled": true, "connected": true, "available_tools": ["maps_weather", "maps_geo"], "missing_tools": ["maps_input_tips"], "warning": null},
+  "memory": {"enabled": true, "backend": "milvus"}
+}
+```
+
+MCP 不可用/未配置时 `connected=false` 并给出安全 `warning`；应用仍可启动并使用其它工具。
 
 ## 错误格式
 
@@ -132,6 +161,7 @@ data: {"event_id": 12, "trip_id": "...", "type": "plan_created", "message": "Pla
 | 409 | `invalid_workflow_state` | 非暂停状态调用 resume、缺少可更新请求等 |
 | 422 | `validation_error` | 请求体字段/组合校验失败 |
 | 422 | `invalid_user_input` | 用户修改合并后校验失败、未知字段、无变化等 |
+| 503 | `memory_store_error` | `GET /api/memories` 读取 Milvus 失败 |
 | 500 | `workflow_execution_failed` | 工作流执行异常（trip 标记为失败） |
 | 500 | `internal_error` | 未预期错误（不返回堆栈或原始异常） |
 

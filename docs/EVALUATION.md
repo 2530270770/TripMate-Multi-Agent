@@ -103,3 +103,4 @@ uv run python -m eval.runner --case missing_fields_clarify_resume --case standar
 - 工具成功率为调用记录级，不区分不同错误类型（超时/不可用等均记为非成功）。
 - 平均步骤只统计最终状态中的 Agent 执行记录；用户修改（`patch`）会启动新的工作流，之前运行的步骤不计入最终状态的步骤数。
 - 延迟依赖硬件、并发与运行环境；报告中保留实测值但不应当作为稳定性能结论。
+- 评估 Runner 固定使用 Mock LLM/Provider，不启用 MCP 高德工具或 Milvus 长期记忆；这些能力的行为、失败降级与协议边界由独立离线测试及手动集成验证覆盖，不作为本报告的指标。
