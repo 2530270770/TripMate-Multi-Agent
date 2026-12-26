@@ -26,6 +26,53 @@ class PlanResult(BaseModel):
     record: AgentExecutionRecord
 
 
+def _compact_research_payload(research: ResearchBundle) -> dict:
+    """Keep planning evidence small while preserving candidates for every city.
+
+    The full ResearchBundle is still used for validation, cost calculation and
+    provenance. Only the LLM prompt receives this compact projection.
+    """
+    def select_places(places, limit_per_city: int) -> list[dict]:
+        counts: dict[str, int] = {}
+        selected: list[dict] = []
+        fields = {
+            "place_id", "name", "city", "category", "address", "description",
+            "tags", "estimated_visit_duration_minutes", "estimated_cost",
+            "currency", "opening_hours",
+        }
+        for place in places:
+            city = place.city
+            if counts.get(city, 0) >= limit_per_city:
+                continue
+            counts[city] = counts.get(city, 0) + 1
+            selected.append(place.model_dump(mode="json", include=fields))
+        return selected
+
+    return {
+        "attractions": select_places(research.attractions, 6),
+        "restaurants": select_places(research.restaurants, 4),
+        "weather": [
+            item.model_dump(mode="json", include={
+                "location", "date", "condition", "min_temperature_c",
+                "max_temperature_c", "precipitation_probability",
+            })
+            for item in research.weather[:10]
+        ],
+        "destination_info": [
+            item.model_dump(mode="json", include={"destination", "summary"})
+            for item in research.destination_info[:8]
+        ],
+        "routes": [
+            item.model_dump(mode="json", include={
+                "origin_name", "destination_name", "mode", "distance_km",
+                "duration_minutes", "available",
+            })
+            for item in research.routes[:8]
+        ],
+        "warnings": [warning[:240] for warning in research.warnings[:8]],
+    }
+
+
 class PlannerAgent:
     name = "planner"
 
@@ -33,7 +80,7 @@ class PlannerAgent:
         self,
         executor: AgentExecutor,
         *,
-        max_context_chars: int = 24000,
+        max_context_chars: int = 16000,
         max_steps: int = 4,
         enable_transport_estimates: bool = True,
     ) -> None:
@@ -111,7 +158,7 @@ class PlannerAgent:
         context = (
             ContextManager(original_constraints=request, max_chars=self.max_context_chars)
             .set_task({"instruction": "Create or revise the daily itinerary and respond with PlanDraft JSON."})
-            .set_research(research)
+            .set_research(_compact_research_payload(research))
             .set_plan(previous_plan)
             .set_feedback(feedback or [])
         )
