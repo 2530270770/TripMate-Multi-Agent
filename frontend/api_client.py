@@ -111,7 +111,7 @@ def stream_trip_events(
                 if line == "":
                     if data_lines:
                         try:
-                            payload = json.loads("\\n".join(data_lines))
+                            payload = json.loads("\n".join(data_lines))
                         except json.JSONDecodeError:
                             payload = None
                         if isinstance(payload, dict):
