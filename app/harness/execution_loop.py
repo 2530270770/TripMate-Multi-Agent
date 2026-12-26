@@ -45,7 +45,7 @@ _TRANSIENT_MODEL_HINTS = (
 
 
 def _status_for_budget(exc: BudgetExceededError) -> AgentRunStatus:
-    if exc.limit_name == "duration":
+    if exc.limit_name in {"duration", "model_call"}:
         return AgentRunStatus.TIME_EXCEEDED
     if exc.limit_name == "tokens":
         return AgentRunStatus.TOKEN_BUDGET_EXCEEDED
@@ -119,12 +119,14 @@ class ExecutionLoop:
         middleware: MiddlewareChain | None = None,
         max_model_repairs: int = 1,
         model_retry_backoff_seconds: float = 0.05,
+        max_model_call_seconds: float = 90.0,
     ) -> None:
         self.llm = llm
         self.tool_executor = tool_executor
         self.middleware = middleware or MiddlewareChain()
         self.max_model_repairs = max(0, max_model_repairs)
         self.model_retry_backoff_seconds = max(0.0, model_retry_backoff_seconds)
+        self.max_model_call_seconds = max(0.1, max_model_call_seconds)
 
     async def _invoke_model(self, model: Any, messages: list[BaseMessage], budget: BudgetManager) -> Any:
         max_attempts = 1 + max(0, budget.budget.max_llm_retries)
@@ -132,15 +134,20 @@ class ExecutionLoop:
         for attempt in range(1, max_attempts + 1):
             budget.check_time()
             remaining = budget.remaining_seconds()
+            call_timeout = min(remaining, self.max_model_call_seconds)
             try:
-                return await asyncio.wait_for(model.ainvoke(messages), timeout=remaining)
+                return await asyncio.wait_for(model.ainvoke(messages), timeout=call_timeout)
             except (asyncio.TimeoutError, TimeoutError):
-                # wait_for's timeout is the remaining task budget, so a timeout here means
-                # the task duration limit was exhausted (there is no separate per-call timeout).
+                if remaining <= self.max_model_call_seconds:
+                    raise BudgetExceededError(
+                        "duration",
+                        f"Task duration limit of {budget.budget.max_duration_seconds:g}s exceeded while calling the model.",
+                        limit=budget.budget.max_duration_seconds,
+                    )
                 raise BudgetExceededError(
-                    "duration",
-                    f"Task duration limit of {budget.budget.max_duration_seconds:g}s exceeded while calling the model.",
-                    limit=budget.budget.max_duration_seconds,
+                    "model_call",
+                    f"Model call timed out after {self.max_model_call_seconds:g}s (per-call limit).",
+                    limit=self.max_model_call_seconds,
                 )
             except BudgetExceededError:
                 raise
@@ -167,6 +174,7 @@ class ExecutionLoop:
         allowed_tools: Sequence[str] | None = None,
         output_schema: type[BaseModel] | None = None,
         result_validator: Callable[[BaseModel], str | None] | None = None,
+        max_output_tokens: int | None = None,
     ) -> AgentRunResult:
         started_at = utcnow()
         started = time.perf_counter()
@@ -181,7 +189,12 @@ class ExecutionLoop:
             SystemMessage(content=system_prompt),
             HumanMessage(content=input_text),
         ]
-        model: Any = self.llm.bind_tools(list(tools)) if tools else self.llm
+        if tools:
+            model: Any = self.llm.bind_tools(list(tools))
+        elif output_schema is not None and max_output_tokens is not None:
+            model = self.llm.bind(max_tokens=max_output_tokens)
+        else:
+            model = self.llm
 
         status = AgentRunStatus.COMPLETED
         error_type: str | None = None
