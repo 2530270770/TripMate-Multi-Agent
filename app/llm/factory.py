@@ -31,6 +31,9 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
             "model": settings.llm_model_name,
             "api_key": api_key,
             "temperature": settings.llm_temperature,
+            "timeout": settings.llm_request_timeout_seconds,
+            # Retry policy is owned by ExecutionLoop to avoid nested retry delays.
+            "max_retries": 0,
         }
         if settings.llm_api_base:
             kwargs["base_url"] = settings.llm_api_base
