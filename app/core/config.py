@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     max_agent_steps: int = Field(default=6, ge=1, le=30)
     max_tool_calls: int = Field(default=12, ge=0, le=100)
     max_task_duration_seconds: float = Field(default=360.0, gt=0, le=3600)
-    max_replanning_attempts: int = Field(default=2, ge=0, le=5)
+    max_replanning_attempts: int = Field(default=1, ge=0, le=5)
     tool_timeout_seconds: float = Field(default=45.0, gt=0, le=120)
     tool_max_retries: int = Field(default=2, ge=0, le=5)
     tool_retry_backoff_seconds: float = Field(default=1.0, ge=0, le=5)
