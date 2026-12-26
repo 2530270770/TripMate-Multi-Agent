@@ -126,7 +126,7 @@ class ExecutionLoop:
         self.middleware = middleware or MiddlewareChain()
         self.max_model_repairs = max(0, max_model_repairs)
         self.model_retry_backoff_seconds = max(0.0, model_retry_backoff_seconds)
-        self.max_model_call_seconds = max(0.1, max_model_call_seconds)
+        self.max_model_call_seconds = max(0.01, max_model_call_seconds)
 
     async def _invoke_model(self, model: Any, messages: list[BaseMessage], budget: BudgetManager) -> Any:
         max_attempts = 1 + max(0, budget.budget.max_llm_retries)
