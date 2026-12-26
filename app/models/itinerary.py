@@ -153,3 +153,23 @@ class TravelPlan(BaseModel):
         for day in self.daily_itineraries:
             for item in day.items:
                 yield day, item
+
+
+class PlannerDaySelection(BaseModel):
+    """Compact LLM decision: place IDs only; schedule details are code-owned."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: date
+    city: str = Field(min_length=1)
+    attraction_ids: list[str] = Field(default_factory=list, max_length=3)
+    lunch_place_id: str | None = None
+    dinner_place_id: str | None = None
+
+
+class PlannerSelection(BaseModel):
+    """Minimal semantic choices returned by the Planner model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_itineraries: list[PlannerDaySelection] = Field(min_length=1, max_length=30)
