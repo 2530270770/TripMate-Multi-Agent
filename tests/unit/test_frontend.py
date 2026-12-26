@@ -121,8 +121,9 @@ def test_streamlit_ui_submits_request_and_renders_plan(monkeypatch):
     }
     calls: dict = {}
 
-    def fake_create_trip(base_url, payload):
+    def fake_create_trip(base_url, payload, *, background=False):
         calls["payload"] = payload
+        calls["background"] = background
         return trip
 
     monkeypatch.setattr(api_client, "create_trip", fake_create_trip)
@@ -134,6 +135,7 @@ def test_streamlit_ui_submits_request_and_renders_plan(monkeypatch):
     app.run()
     next(button for button in app.button if button.label == "生成行程").click().run()
     assert not app.exception
+    assert calls["background"] is True
     assert calls["payload"]["request"]["destinations"] == ["Osaka", "Kyoto"]
     assert calls["payload"]["request"]["budget_basis"] == "per_person"
     assert any("每日行程" in item.value for item in app.markdown)
