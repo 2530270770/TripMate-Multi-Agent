@@ -101,12 +101,16 @@ def build_agent_suite(core: CoreDependencies) -> AgentSuite:
         core.agent_executor,
         # Planning needs only a compact candidate shortlist; keeping this much
         # smaller than the general agent context reduces real-LLM latency.
-        max_context_chars=min(max_context, 16000),
+        max_context_chars=(
+            max_context if settings.llm_provider == "mock" else min(max_context, 16000)
+        ),
         enable_transport_estimates=(settings.tool_provider == "mock"),
     )
     reviewer = ReviewerAgent(
         core.agent_executor,
-        max_context_chars=min(max_context, 12000),
+        max_context_chars=(
+            max_context if settings.llm_provider == "mock" else min(max_context, 12000)
+        ),
         model_name=settings.llm_model_name,
     )
     travel_agent = TravelAgent(supervisor, research, planner, reviewer)
