@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Iterator
 
 import httpx
 
@@ -39,9 +39,14 @@ def _handle(response: httpx.Response) -> Any:
         raise TripMateAPIError("API 返回了无法解析的响应。") from exc
 
 
-def create_trip(base_url: str, payload: dict[str, Any]) -> dict[str, Any]:
+def create_trip(
+    base_url: str, payload: dict[str, Any], *, background: bool = False
+) -> dict[str, Any]:
+    params = {"background": "true"} if background else None
     with httpx.Client(timeout=_DEFAULT_TIMEOUT) as client:
-        response = client.post(f"{_base(base_url)}/api/trips", json=payload)
+        response = client.post(
+            f"{_base(base_url)}/api/trips", json=payload, params=params
+        )
     return _handle(response)
 
 
@@ -81,6 +86,57 @@ def fetch_events(base_url: str, trip_id: str) -> list[dict[str, Any]]:
     if response.status_code >= 400:
         _handle(response)
     return parse_sse_events(response.text)
+
+
+def stream_trip_events(
+    base_url: str, trip_id: str, *, last_event_id: int | None = None
+) -> Iterator[dict[str, Any]]:
+    """Yield live SSE events while the API keeps the trip's workflow active."""
+    headers = {"Last-Event-ID": str(last_event_id)} if last_event_id is not None else {}
+    timeout = httpx.Timeout(35.0, connect=10.0, write=10.0, pool=10.0)
+    with httpx.Client(timeout=timeout) as client:
+        with client.stream(
+            "GET",
+            f"{_base(base_url)}/api/trips/{trip_id}/events",
+            params={"follow": "true"},
+            headers=headers,
+        ) as response:
+            if response.status_code >= 400:
+                response.read()
+                _handle(response)
+            event_name: str | None = None
+            event_id: str | None = None
+            data_lines: list[str] = []
+            for line in response.iter_lines():
+                if line == "":
+                    if data_lines:
+                        try:
+                            payload = json.loads("\\n".join(data_lines))
+                        except json.JSONDecodeError:
+                            payload = None
+                        if isinstance(payload, dict):
+                            if event_name:
+                                payload.setdefault("_event", event_name)
+                            if event_id:
+                                payload.setdefault("_sse_id", event_id)
+                            yield payload
+                    event_name = None
+                    event_id = None
+                    data_lines = []
+                    continue
+                if line.startswith(":"):
+                    continue
+                field, separator, value = line.partition(":")
+                if not separator:
+                    value = ""
+                elif value.startswith(" "):
+                    value = value[1:]
+                if field == "event":
+                    event_name = value
+                elif field == "id":
+                    event_id = value
+                elif field == "data":
+                    data_lines.append(value)
 
 
 def parse_sse_events(text: str) -> list[dict[str, Any]]:
