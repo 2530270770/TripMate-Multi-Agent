@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.api.schemas import TripCreatePayload, TripPatchPayload, TripResumePayload
@@ -25,12 +25,27 @@ def _sse(event: WorkflowEvent) -> str:
 
 
 @router.post("", response_model=TripRecord, status_code=201)
-async def create_trip(payload: TripCreatePayload, request: Request) -> TripRecord:
-    """Create a trip from a natural-language query or a structured TravelRequest.
-
-    The workflow runs to completion, failure, or a clarification/confirmation pause.
-    """
+async def create_trip(
+    payload: TripCreatePayload,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    background: bool = Query(default=False, description="Return immediately and execute the workflow in the background"),
+) -> TripRecord:
+    """Create a trip; optionally return immediately while the workflow runs in the background."""
     service = _service(request)
+    if background:
+        record = service.prepare_trip(
+            query=payload.query,
+            request=payload.request,
+            user_id=payload.user_id,
+        )
+        background_tasks.add_task(
+            service.execute_trip_background,
+            record.trip_id,
+            query=payload.query,
+            require_confirmation=payload.require_confirmation,
+        )
+        return record
     return await service.create_trip(
         query=payload.query,
         request=payload.request,
