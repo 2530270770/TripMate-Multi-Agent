@@ -152,13 +152,16 @@ class ExecutionLoop:
                 elapsed_ms = round((time.perf_counter() - call_started) * 1000, 3)
                 response_chars = len(_content_to_text(getattr(response, "content", "")))
                 usage = extract_llm_usage(response)
+                response_metadata = getattr(response, "response_metadata", None) or {}
+                finish_reason = response_metadata.get("finish_reason")
                 logger.info(
                     "model_call_completed model=%s elapsed_ms=%.3f input_chars=%d output_chars=%d "
-                    "prompt_tokens=%s completion_tokens=%s",
+                    "finish_reason=%s prompt_tokens=%s completion_tokens=%s",
                     type(model).__name__,
                     elapsed_ms,
                     message_chars,
                     response_chars,
+                    finish_reason,
                     usage.prompt_tokens if usage else None,
                     usage.completion_tokens if usage else None,
                 )
