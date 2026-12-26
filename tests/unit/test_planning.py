@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.exceptions import PlanAssemblyError
-from app.models.itinerary import DailyItineraryDraft, ItineraryItemDraft, PlanDraft
+from app.models.itinerary import DailyItineraryDraft, ItineraryItemDraft, PlanDraft, PlannerDaySelection, PlannerSelection
 from app.models.review import IssueCategory, IssueSeverity, ReviewIssue
 from app.models.travel import (
     BudgetBasis,
@@ -18,6 +18,7 @@ from app.models.travel import (
 from app.services.planning import (
     assemble_plan,
     compose_plan_draft,
+    materialize_planner_selection,
     finalize_plan,
     summarize_plan,
 )
@@ -171,3 +172,32 @@ async def test_finalize_and_summarize():
     unresolved = finalize_plan(plan, failed, unresolved_after_attempts=2)
     assert unresolved.review_status.value == "unresolved_issues"
     assert any("重规划" in warning for warning in unresolved.warnings)
+
+
+async def test_compact_planner_selection_is_materialized_by_code():
+    request = _request()
+    research = await _research_for(["Osaka"])
+    attractions = [p for p in research.attractions if p.city == "Osaka"][:2]
+    restaurants = [p for p in research.restaurants if p.city == "Osaka"]
+    assert len(attractions) == 2 and len(restaurants) >= 2
+
+    selection = PlannerSelection(
+        daily_itineraries=[
+            PlannerDaySelection(
+                date=date(2026, 5, 1),
+                city="Osaka",
+                attraction_ids=[p.place_id for p in attractions],
+                lunch_place_id=restaurants[0].place_id,
+                dinner_place_id=restaurants[1].place_id,
+            )
+        ]
+    )
+    draft = materialize_planner_selection(selection, request, research)
+    plan = assemble_plan(draft, request, research)
+
+    items = plan.daily_itineraries[0].items
+    assert len(items) == 4
+    assert all(item.start_time < item.end_time for item in items)
+    assert all(item.activity_description for item in items)
+    assert [item.place.category for item in items].count("restaurant") == 2
+    assert all(item.date == date(2026, 5, 1) for item in items)
