@@ -76,6 +76,7 @@ def build_core(
         default_max_tool_calls=settings.max_tool_calls,
         default_max_duration_seconds=settings.max_task_duration_seconds,
         default_max_replanning_attempts=settings.max_replanning_attempts,
+        max_model_call_seconds=settings.llm_request_timeout_seconds,
     )
     return CoreDependencies(
         settings=settings,
@@ -105,6 +106,7 @@ def build_agent_suite(core: CoreDependencies) -> AgentSuite:
             max_context if settings.llm_provider == "mock" else min(max_context, 16000)
         ),
         enable_transport_estimates=(settings.tool_provider == "mock"),
+        max_output_tokens=settings.planner_max_output_tokens,
     )
     reviewer = ReviewerAgent(
         core.agent_executor,
