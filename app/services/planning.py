@@ -378,6 +378,45 @@ def compose_plan_draft(
     )
 
 
+
+def materialize_planner_selection(
+    selection,
+    request: TravelRequest,
+    research: ResearchBundle,
+) -> PlanDraft:
+    """Expand compact model choices into a complete schedule deterministically."""
+    lookup = research.place_lookup()
+    mode = _default_transport_mode(request)
+    days: list[DailyItineraryDraft] = []
+    for selected_day in selection.daily_itineraries:
+        attractions = [lookup[place_id] for place_id in selected_day.attraction_ids]
+        lunch = lookup.get(selected_day.lunch_place_id) if selected_day.lunch_place_id else None
+        dinner = lookup.get(selected_day.dinner_place_id) if selected_day.dinner_place_id else None
+        items = _schedule_day(
+            selected_day.date,
+            attractions,
+            lunch,
+            dinner,
+            mode,
+        )
+        days.append(
+            DailyItineraryDraft(
+                date=selected_day.date,
+                city=selected_day.city,
+                items=items,
+                notes=None if items else f"没有可用的 {selected_day.city} 调研数据，未安排活动。",
+            )
+        )
+    return PlanDraft(
+        daily_itineraries=days,
+        warnings=list(research.warnings),
+        summary=(
+            f"{request.duration_days} 天行程：{'、'.join(request.destinations)}"
+            f"（{request.travelers} 人，预算口径 {request.budget_basis.value}）。"
+        ),
+    )
+
+
 def _cost_category(place: Place) -> CostCategory:
     if place.category == "restaurant":
         return CostCategory.FOOD
