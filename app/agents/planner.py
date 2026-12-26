@@ -11,11 +11,11 @@ from app.harness.context_manager import ContextManager
 from app.llm.prompts import PLANNER_SYSTEM_PROMPT
 from app.llm.protocol import TASK_PLAN
 from app.models.execution import AgentExecutionRecord
-from app.models.itinerary import PlanDraft, TravelPlan
+from app.models.itinerary import PlannerSelection, PlanDraft, TravelPlan
 from app.models.review import ReviewIssue
 from app.models.travel import ResearchBundle, TravelRequest
 from app.services.cities import city_matches
-from app.services.planning import assemble_plan
+from app.services.planning import assemble_plan, materialize_planner_selection
 
 
 class PlanResult(BaseModel):
@@ -121,46 +121,72 @@ class PlannerAgent:
                 }
             )
             if unknown:
-                return (
-                    "Unknown place_id values that are not in the research results: "
-                    + ", ".join(unknown[:8])
-                    + ". Use only place_id values present in research."
-                )
+                return "Unknown place_id values: " + ", ".join(unknown[:8])
             scheduled_cities = {day.city for day in draft.daily_itineraries}
             missing_destinations = [
-                destination
-                for destination in request.destinations
+                destination for destination in request.destinations
                 if not any(city_matches(destination, city) for city in scheduled_cities)
             ]
-            # When there are fewer trip days than requested destinations, the
-            # planner must still produce a best-effort draft. The final deterministic
-            # review reports uncovered destinations as errors, so the plan remains
-            # explicitly unresolved instead of failing before a plan can be reviewed.
             if missing_destinations and request.duration_days >= len(request.destinations):
-                return (
-                    "The draft does not allocate any itinerary day to requested destinations: "
-                    + ", ".join(missing_destinations)
-                )
+                return "The draft does not allocate itinerary days to: " + ", ".join(missing_destinations)
             for day in draft.daily_itineraries:
                 if day.date < request.start_date or day.date > request.end_date:
                     return f"Day {day.date.isoformat()} is outside the requested trip dates."
-                if not any(
-                    city_matches(day.city, destination) for destination in request.destinations
-                ):
+                if not any(city_matches(day.city, destination) for destination in request.destinations):
                     return f"Day city '{day.city}' is not in the requested destinations."
-                seen_place_ids: set[str] = set()
+                seen: set[str] = set()
                 for item in day.items:
-                    if item.place_id in seen_place_ids:
+                    if item.place_id in seen:
                         return f"Place id '{item.place_id}' is repeated on {day.date.isoformat()}."
-                    seen_place_ids.add(item.place_id)
-                    place = lookup[item.place_id]
+                    seen.add(item.place_id)
+                    if not city_matches(day.city, lookup[item.place_id].city):
+                        return f"Place '{lookup[item.place_id].name}' does not belong to '{day.city}'."
+            return None
+
+        def validate_selection(selection: PlannerSelection) -> str | None:
+            scheduled_cities = {day.city for day in selection.daily_itineraries}
+            missing_destinations = [
+                destination for destination in request.destinations
+                if not any(city_matches(destination, city) for city in scheduled_cities)
+            ]
+            if missing_destinations and request.duration_days >= len(request.destinations):
+                return "The selection does not cover requested destinations: " + ", ".join(missing_destinations)
+            used_attractions: set[str] = set()
+            for day in selection.daily_itineraries:
+                if day.date < request.start_date or day.date > request.end_date:
+                    return f"Day {day.date.isoformat()} is outside the requested trip dates."
+                if not any(city_matches(day.city, destination) for destination in request.destinations):
+                    return f"Day city '{day.city}' is not in the requested destinations."
+                if len(day.attraction_ids) > 3:
+                    return f"Day {day.date.isoformat()} selects more than 3 attractions."
+                ids = [*day.attraction_ids]
+                if day.lunch_place_id:
+                    ids.append(day.lunch_place_id)
+                if day.dinner_place_id:
+                    ids.append(day.dinner_place_id)
+                if len(ids) != len(set(ids)):
+                    return f"Duplicate place IDs selected on {day.date.isoformat()}."
+                for place_id in day.attraction_ids:
+                    place = lookup.get(place_id)
+                    if place is None:
+                        return f"Unknown attraction place_id: {place_id}."
+                    if place.category == "restaurant":
+                        return f"Place '{place_id}' is a restaurant, not an attraction."
                     if not city_matches(day.city, place.city):
-                        return (
-                            f"Place '{place.name}' belongs to '{place.city}' but was scheduled on a "
-                            f"'{day.city}' day. Keep each place in its researched city."
-                        )
-            if not draft.daily_itineraries:
-                return "The plan must contain at least one daily itinerary."
+                        return f"Attraction '{place.name}' does not belong to '{day.city}'."
+                    if place_id in used_attractions:
+                        return f"Attraction '{place_id}' is repeated across days."
+                    used_attractions.add(place_id)
+                for place_id in (day.lunch_place_id, day.dinner_place_id):
+                    if not place_id:
+                        continue
+                    place = lookup.get(place_id)
+                    if place is None:
+                        return f"Unknown restaurant place_id: {place_id}."
+                    if place.category != "restaurant":
+                        return f"Place '{place_id}' is not a restaurant."
+                    if not city_matches(day.city, place.city):
+                        return f"Restaurant '{place.name}' does not belong to '{day.city}'."
             return None
 
         # The offline mock planner consumes a fully validated ResearchBundle.
@@ -172,28 +198,27 @@ class PlannerAgent:
         )
         context = (
             ContextManager(original_constraints=request, max_chars=self.max_context_chars)
-            .set_task({"instruction": "Create or revise the daily itinerary and respond with PlanDraft JSON."})
+            .set_task({"instruction": "Select daily attraction and meal place IDs only; the backend creates the schedule."})
             .set_research(research_context)
             .set_plan(previous_plan)
             .set_feedback(feedback or [])
         )
         if recalled_preferences:
             context.set_extra("recalled_preferences", recalled_preferences)
+        is_mock = getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
         result = await self.executor.run_structured(
             agent_name=self.name,
             task_channel=TASK_PLAN,
             system_prompt=PLANNER_SYSTEM_PROMPT,
             input_text=context.to_prompt_text(),
-            schema=PlanDraft,
+            schema=PlanDraft if is_mock else PlannerSelection,
             run_id=run_id,
             max_steps=self.max_steps,
-            result_validator=validate_draft,
-            max_output_tokens=(
-                None if getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
-                else self.max_output_tokens
-            ),
+            result_validator=validate_draft if is_mock else validate_selection,
+            max_output_tokens=None if is_mock else self.max_output_tokens,
         )
-        if not result.ok or not isinstance(result.output, PlanDraft):
+        expected_output = PlanDraft if is_mock else PlannerSelection
+        if not result.ok or not isinstance(result.output, expected_output):
             return PlanResult(
                 ok=False,
                 error=(
@@ -202,7 +227,11 @@ class PlannerAgent:
                 ),
                 record=result.record,
             )
-        draft = result.output
+        draft = (
+            result.output
+            if is_mock
+            else materialize_planner_selection(result.output, request, research)
+        )
         try:
             plan = assemble_plan(
                 draft,
