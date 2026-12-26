@@ -187,6 +187,7 @@ class WorkflowNodes:
 
     # ------------------------------------------------------------------ requirements
     async def parse_requirements(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "requirements_started", "正在理解旅行需求", {}, "supervisor")
         session_id = state.get("session_id") or uuid4().hex
         structured = state.get("structured_request")
         request: TravelRequest | None = None
@@ -354,6 +355,13 @@ class WorkflowNodes:
         return {}
 
     async def _research_branch(self, state: TravelState, branch: str) -> dict[str, Any]:
+        self._emit(
+            state,
+            "research_branch_started",
+            f"开始执行 {branch} 调研",
+            {"branch": branch},
+            "research",
+        )
         session_id = state.get("session_id") or "trip"
         request_data = state.get("travel_request")
         if not request_data:
@@ -405,6 +413,7 @@ class WorkflowNodes:
         return await self._research_branch(state, "context")
 
     async def merge_research(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "research_merge_started", "正在汇总并整理调研结果", {}, "research")
         branches = [
             ResearchBranchResult.model_validate(item) for item in state.get("research_branches") or []
         ]
@@ -433,6 +442,7 @@ class WorkflowNodes:
 
     # ------------------------------------------------------------------ planning
     async def plan(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "plan_started", "正在生成旅行计划", {}, "planner")
         session_id = state.get("session_id") or "trip"
         try:
             request = TravelRequest.model_validate(state.get("travel_request") or {})
@@ -488,6 +498,7 @@ class WorkflowNodes:
 
     # ------------------------------------------------------------------ review
     async def deterministic_validate(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "validation_started", "正在执行预算、时间与行程规则校验", {}, "reviewer")
         plan = TravelPlan.model_validate(state["plan"])
         request = TravelRequest.model_validate(state["travel_request"])
         review = self.deps.reviewer.deterministic_review(plan, request)
@@ -505,6 +516,7 @@ class WorkflowNodes:
         return {"deterministic_review": review.model_dump(mode="json")}
 
     async def semantic_review(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "semantic_review_started", "Reviewer 正在进行语义审核", {}, "reviewer")
         session_id = state.get("session_id") or "trip"
         plan = TravelPlan.model_validate(state["plan"])
         request = TravelRequest.model_validate(state["travel_request"])
@@ -553,6 +565,7 @@ class WorkflowNodes:
         }
 
     async def revision_feedback(self, state: TravelState) -> dict[str, Any]:
+        self._emit(state, "revision_feedback_started", "正在整理审核意见并准备重规划", {}, "supervisor")
         combined = ReviewResult.model_validate(state.get("combined_review") or {})
         ordered = sorted(
             combined.issues,
