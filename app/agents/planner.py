@@ -161,10 +161,17 @@ class PlannerAgent:
                 return "The plan must contain at least one daily itinerary."
             return None
 
+        # The offline mock planner consumes a fully validated ResearchBundle.
+        # Real LLMs receive the compact projection to reduce prompt tokens.
+        research_context = (
+            research.model_dump(mode="json")
+            if getattr(self.executor.llm, "_llm_type", "") == "mock-travel"
+            else _compact_research_payload(research)
+        )
         context = (
             ContextManager(original_constraints=request, max_chars=self.max_context_chars)
             .set_task({"instruction": "Create or revise the daily itinerary and respond with PlanDraft JSON."})
-            .set_research(_compact_research_payload(research))
+            .set_research(research_context)
             .set_plan(previous_plan)
             .set_feedback(feedback or [])
         )
