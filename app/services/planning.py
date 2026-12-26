@@ -20,6 +20,7 @@ from app.models.itinerary import (
     ItineraryItem,
     ItineraryItemDraft,
     PlanDraft,
+    PlannerSelection,
     PlanReviewStatus,
     TravelPlan,
 )
@@ -380,7 +381,7 @@ def compose_plan_draft(
 
 
 def materialize_planner_selection(
-    selection,
+    selection: PlannerSelection,
     request: TravelRequest,
     research: ResearchBundle,
 ) -> PlanDraft:
@@ -409,7 +410,7 @@ def materialize_planner_selection(
         )
     return PlanDraft(
         daily_itineraries=days,
-        warnings=list(research.warnings),
+        warnings=[],
         summary=(
             f"{request.duration_days} 天行程：{'、'.join(request.destinations)}"
             f"（{request.travelers} 人，预算口径 {request.budget_basis.value}）。"
