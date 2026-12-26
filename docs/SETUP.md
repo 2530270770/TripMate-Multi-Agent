@@ -24,7 +24,7 @@ uv sync
 - 执行限制：`MAX_AGENT_STEPS`、`MAX_TOOL_CALLS`、`MAX_TASK_DURATION_SECONDS`、`MAX_REPLANNING_ATTEMPTS`、`TOOL_TIMEOUT_SECONDS`、`TOOL_MAX_RETRIES`。
 - `DATABASE_PATH`、`CHECKPOINT_BACKEND`（`memory`/`sqlite`）、`CHECKPOINT_PATH`、`REQUIRE_CONFIRMATION`、`MAX_CONTEXT_CHARS`。
 - 可选 MCP 高德工具：`AMAP_MCP_ENABLED`、`AMAP_MCP_TRANSPORT`、`AMAP_API_KEY`、`AMAP_MCP_URL`、`AMAP_MCP_TOOLS`、`AMAP_MCP_TIMEOUT_SECONDS`；配置与限制见 [MCP.md](MCP.md)。
-- 可选长期记忆：`MEMORY_BACKEND=milvus`、`MILVUS_URI`、`MILVUS_TOKEN`、`MILVUS_COLLECTION`、`EMBEDDING_MODEL`、`EMBEDDING_API_BASE`、`EMBEDDING_API_KEY`、`MEMORY_TOP_K`、`MEMORY_MIN_SCORE`；配置与限制见 [MEMORY.md](MEMORY.md)。
+- 可选长期记忆：`MEMORY_BACKEND=milvus`、`MILVUS_URI`、`MILVUS_TOKEN`、`MILVUS_COLLECTION`、`EMBEDDING_PROVIDER`（`openai`/`local`）、`EMBEDDING_MODEL`、`EMBEDDING_API_BASE`、`EMBEDDING_API_KEY`、`EMBEDDING_CACHE_DIR`、`MEMORY_TOP_K`、`MEMORY_MIN_SCORE`；配置与限制见 [MEMORY.md](MEMORY.md)。
 
 ### 真实 LLM 配置（可选）
 
@@ -111,7 +111,7 @@ docker compose -f docker-compose.yml -f docker-compose.milvus.yml up -d --build
 ```
 
 - 额外启动 etcd、MinIO 与 Milvus（本仓库使用 `milvusdb/milvus:v2.6.27`、`milvusdb/minio:RELEASE.2024-12-18T13-15-44Z`、etcd v3.5.18），API 通过 `http://milvus:19530` 访问。
-- 在 `.env` 中设置 `MEMORY_BACKEND=milvus`、`EMBEDDING_MODEL`、`EMBEDDING_API_BASE`、`EMBEDDING_API_KEY` 后重新启动；只用主 Compose 且 `MEMORY_BACKEND=disabled` 时不会启动 Milvus。
+- 在 `.env` 中设置 `MEMORY_BACKEND=milvus` 及 embedding 配置（本地开源模型：`EMBEDDING_PROVIDER=local`、`EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`、`EMBEDDING_CACHE_DIR=/data/fastembed_cache`；或 `openai` + Key）后重新启动；只用主 Compose 且 `MEMORY_BACKEND=disabled` 时不会启动 Milvus。
 - 宿主机直接运行 API/CLI 时把 `MILVUS_URI` 设为 `http://localhost:19530`；也可改用 Zilliz Cloud 等远程 URI。
 - 高德 MCP 无需额外容器：API 进程内按需启动内置 stdio MCP Server（需要 Python 环境与 `AMAP_API_KEY`）；也可配置远程 MCP URL。
 

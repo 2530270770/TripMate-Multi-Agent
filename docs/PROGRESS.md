@@ -332,15 +332,43 @@ docker compose -f docker-compose.milvus.yml config -q
 ```
 
 - `compileall`：通过。
-- `pytest`：**197 passed**（离线；新增 MCP/记忆测试全部通过）。
+- `pytest`：**199 passed**（离线；新增 MCP/记忆/本地 embedding 测试全部通过）。
 - CLI / 评估：在 Mock Provider + Mock LLM 环境下，CLI demo 退出码 0；评估运行器退出码 0、10/10 用例满足期望。
 - 真实 Milvus 手动集成验证（Docker：`milvusdb/milvus:v2.6.27`、`milvusdb/minio:RELEASE.2024-12-18T13-15-44Z`、etcd v3.5.18；pymilvus 3.0.7）：集合自动创建、upsert、按 `user_id` 过滤的 COSINE 检索、用户隔离、list、同 ID 覆盖、维度冲突检测、service recall/remember 全部通过；临时集合已删除。首次验证发现 Milvus 默认最终一致性导致写后检索为空，已通过创建/检索/查询使用 `Strong` 一致性修复并复验通过。
-- 完整 FastAPI 应用 + 真实 Milvus 端到端验证（本地 OpenAI 兼容 embeddings 桩）：`create_app` 生命周期创建记忆服务，两次 `POST /api/trips`（同 `user_id`）分别得到 `stored_count=4 / recalled=0` 与 `recalled=4`，`GET /api/memories`、`GET /api/system/status` 正确，无 warnings；临时集合已删除。
+- 完整 FastAPI 应用 + 真实 Milvus 端到端验证（M10 阶段使用本地 OpenAI 兼容 embeddings 桩；M11 已改用真实本地 BGE 模型复验）：`create_app` 生命周期创建记忆服务，两次 `POST /api/trips`（同 `user_id`）分别得到 `stored_count=4 / recalled=0` 与 `recalled=4`，`GET /api/memories`、`GET /api/system/status` 正确，无 warnings；临时集合已删除。
 - 内置高德 MCP Server：使用假 Key 启动 stdio 子进程并成功发现四个工具（未发起真实高德请求）。
-- 未在本环境验证：真实高德 Key 的线上回调、真实 embedding 服务与真实 LLM 的语义质量；官方托管高德 MCP 端点的输入提示可用性（文档已说明需以内置 stdio server 为完整四工具方案）。
+- 未在 M10 当时环境验证：真实高德 Key 的线上回调、真实 embedding 服务与真实 LLM 的语义质量；官方托管高德 MCP 端点的输入提示可用性（后续 M11 已完成真实高德/本地 embedding/真实 LLM 验收）。
 
 当前已知限制（截至 M10）：
 
 - 记忆默认关闭；启用需 Milvus 与真实 embedding 服务；集合向量维度与模型绑定；无单条记忆删除/编辑 API；`user_id` 尚无认证绑定。
 - MCP 仅支持四个高德工具名；官方托管端点若缺少输入提示工具，会在 `missing_tools`/warning 中显式提示；远程工具返回非 JSON 时只能保留原始文本，无法归一化。
 - 真实 LLM/MCP/embedding 质量不在离线自动评估范围内；M10 验证使用真实 Milvus 与真实 MCP 协议，但高德调用使用 Mock HTTP/测试 Server。
+
+## M11 — 全真实运行验收（2026-12-26）
+
+用户要求实际运行与验收**不得使用 fake/mock**；仓库离线单测仍按 `AGENTS.md` 保留 fixture 做无网络回归，两者分离。
+
+实现内容：
+
+- **本地真实 embedding provider**：新增 `EMBEDDING_PROVIDER=local`（`app/memory/embeddings.py` 的 `LocalEmbeddings`），使用 `fastembed` (ONNX Runtime) 加载本地开源模型 `BAAI/bge-small-zh-v1.5`（512 维，约 90MB，首次下载并缓存到 `EMBEDDING_CACHE_DIR`，之后离线推理、无需 API Key）。惰性加载、工作线程串行推理、严格向量校验；新增配置 `EMBEDDING_PROVIDER`、`EMBEDDING_CACHE_DIR`，`create_memory_service` 支持 `local` 装配（缺少模型时报配置错误）；新增 `fastembed` 依赖与相关文档/Compose 环境变量。
+- **真实 LLM 调研步数修复**：Research Agent 原固定 `max_steps=4`；真实 `deepseek-flash` + 高德 MCP + Live Provider 工具下 4 步不足，部分分支出现 `max_steps_exceeded`。现改为遵循 `settings.max_agent_steps`（默认 6）；在真实运行中三个 Research 分支均正常 `completed`。
+- **日志密钥泄漏修复**：首次真实高德调用时发现高德 MCP 子进程的 httpx INFO 日志会输出带 `key=` 的请求 URL。新增 `SecretRedactionFilter` 与查询参数/环境变量密钥脱敏，并在应用与 MCP 子进程中将 httpx/httpcore 日志级别设为 WARNING；重新真实验证确认输出中无 Key。
+- 本地 `.env`（不提交）配置为真实运行：`LLM_PROVIDER=openai`（`deepseek-flash`）、`TOOL_PROVIDER=live`、`AMAP_MCP_ENABLED=true`（stdio）、`MEMORY_BACKEND=milvus`、`MILVUS_URI=http://localhost:19530`、`EMBEDDING_PROVIDER=local`、`EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`。
+
+真实验证结果：
+
+- 真实 LLM 能力：使用现有 USTC 网关 Key 做函数调用探针，`deepseek-flash` 正确返回 `add(17, 25)` tool call 并给出结果。
+- 真实高德 MCP：`AMAP_MCP_ENABLED=true` 启动内置 stdio MCP Server，四个工具 `maps_weather` / `maps_geo` / `maps_regeocode` / `maps_input_tips` 全部经真实高德 Web 服务调用成功（北京预报、天安门地理编码/逆地理编码、故宫输入提示），结果 `data_origin=provider`；修复日志后确认输出不含 Key。
+- 真实本地 embedding：`BAAI/bge-small-zh-v1.5` 下载并加载成功（512 维）；真实 `UserMemoryService` + 真实 Milvus：首轮 recall 为空，写入 6 条，再召回 5 条（相似度 0.5308～0.7004），`other-user` 召回为空，list 返回 6 条，无 warning；临时集合随后删除。
+- 真实 FastAPI + SQLite + 本地 BGE + 真实 Milvus + 真实 LLM + Live + 高德 MCP 端到端（临时集合）：
+  - 周一（2026-12-28）1 天硬性要求“想看故宫”：修复步数后 Research 三分支 `completed`（steps 6/4/5），真实高德四工具全部 `success`，Planner/Reviewer 均真实完成；系统正确判定 `review_status=unresolved_issues`（故宫周一闭馆与固定日期/要求不可同时满足），并给出可执行的改期/替代建议。第二次同 `user_id` 运行召回 4 条偏好（相似度 0.4902～0.7318）；这是真实不可满足约束，不是系统故障。
+  - 周二（2026-12-29）1 天：`status=completed`、`review_status=passed_with_warnings`、`review_passed=true`、`replan_attempts=0`、`plan_version=1`；Research 三分支 `completed`（steps 5/6/5），高德四工具全部 `success`，行程包含高德来源餐厅（如四季民福故宫店、南门涮肉），全部来源为 `provider`（另含未被路线服务覆盖的 `unknown` 交通证据，未伪造），无任何 `mock` 来源；`memory.stored_count=5`。
+  - 另一轮 2 天真实运行同样验证：首次 store 6 条，第二次同用户召回 5 条（相似度 0.5268～0.7220）并触发真实 Reviewer 重规划（`plan_version=2`）。
+- 离线回归：`uv run python -m compileall -q app eval tests` 通过；`uv run pytest -o addopts="" -q` → **199 passed**。
+
+说明与限制：
+
+- 上述“真实”指实际网络/模型/数据库调用；仓库自动化测试中的 fake/fixture 仅用于离线回归，不参与真实运行验收。真实高德 Key、LLM Key 未写入仓库文件（`.env` 已 gitignore；检查未发现密钥进入被跟踪/数据文件）。
+- 真实高德/LLM 已消耗实测额度；高德 Key 在执行期间曾于一次 stderr 调试输出中出现，随后修复日志脱敏；建议在高德控制台重置该 Key 后继续使用。
+- 本地 embedding 首次使用需下载模型（本机实测约 28 秒，之后缓存）；模型维度变化需使用新集合。真实计划的票价/开放时间仍可能缺失，系统保持 unknown 并提示。

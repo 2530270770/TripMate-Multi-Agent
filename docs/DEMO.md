@@ -6,7 +6,7 @@
 
 ```bash
 uv sync
-uv run pytest                      # 应看到 "197 passed"
+uv run pytest                      # 应看到 "199 passed"
 ```
 
 ## 1. 本地 CLI（最快）
@@ -227,10 +227,12 @@ docker compose -f docker-compose.yml -f docker-compose.milvus.yml up -d --build
 ```dotenv
 MEMORY_BACKEND=milvus
 MILVUS_URI=http://localhost:19530
-EMBEDDING_MODEL=你的embedding模型
-EMBEDDING_API_BASE=https://你的兼容接口/v1
-EMBEDDING_API_KEY=你的密钥
+EMBEDDING_PROVIDER=local
+EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_CACHE_DIR=data/fastembed_cache
 ```
+
+也可以使用 `EMBEDDING_PROVIDER=openai` 搭配 `EMBEDDING_MODEL` / `EMBEDDING_API_BASE` / `EMBEDDING_API_KEY`。
 
 1. 第一次规划：`POST /api/trips` 带 `"user_id": "demo-user"`（或在 UI 表单填写用户 ID，或 CLI `--user-id demo-user`）。响应 `memory.stored_count > 0`，`memory.recalled` 为空。
 2. 第二次规划：同一 `user_id`、不同 trip/会话，响应 `memory.recalled` 包含历史偏好与 `score`；Planner 的模型输入包含 `recalled_preferences`（可通过调试/测试观察）。

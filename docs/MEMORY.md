@@ -77,12 +77,22 @@ Planner.plan(recalled_preferences=...)
 
 ## 5. Embedding
 
-`app/memory/embeddings.py` 调用 OpenAI 兼容的 `POST {EMBEDDING_API_BASE}/embeddings`，请求体 `{"model": EMBEDDING_MODEL, "input": [...]}`，`Authorization: Bearer EMBEDDING_API_KEY`。`EMBEDDING_API_BASE` 通常是包含 `/v1` 的前缀；若已以 `/embeddings` 结尾则直接使用。
+`app/memory/embeddings.py` 提供两种都可用于真实运行的 provider（`EMBEDDING_PROVIDER`）：
 
-- 响应必须包含与输入数量一致的向量、维度一致、值为有限数字；否则抛出安全错误，由 service 转为 warning。
-- HTTP 429/5xx → 暂时性 Provider 错误；超时 → 超时错误；4xx → 非重试错误。错误不包含响应体或密钥。
-- 生产环境请使用真实 embedding 模型（如 `text-embedding-3-small` 或兼容的中文 embedding 服务）；仓库测试使用确定性 fake embedder，不冒充语义模型。
-- `EMBEDDING_API_KEY` / `EMBEDDING_API_BASE` 未设置时分别回退到 `LLM_API_KEY` / `LLM_API_BASE`；`EMBEDDING_MODEL` 必须显式配置。
+### `openai`（默认，OpenAI 兼容 HTTP）
+
+调用 `POST {EMBEDDING_API_BASE}/embeddings`，请求体 `{"model": EMBEDDING_MODEL, "input": [...]}`，`Authorization: Bearer EMBEDDING_API_KEY`。`EMBEDDING_API_BASE` 通常是包含 `/v1` 的前缀；若已以 `/embeddings` 结尾则直接使用。`EMBEDDING_API_KEY` / `EMBEDDING_API_BASE` 未设置时分别回退到 `LLM_API_KEY` / `LLM_API_BASE`；`EMBEDDING_MODEL` 必须显式配置。HTTP 429/5xx → 暂时性 Provider 错误；超时 → 超时错误；4xx → 非重试错误。错误不包含响应体或密钥。
+
+### `local`（本地真实开源模型，无需 API Key）
+
+使用 `fastembed`（ONNX Runtime）加载本地开源 embedding 模型，首次使用时自动下载到 `EMBEDDING_CACHE_DIR` 并缓存；后续离线推理，不需要任何 API Key。
+
+- 示例配置：`EMBEDDING_PROVIDER=local`、`EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`（中文、512 维、约 90MB）、`EMBEDDING_CACHE_DIR=data/fastembed_cache`。
+- 其他 fastembed 支持的中文/多语言模型：`jinaai/jina-embeddings-v2-base-zh`（768 维）、`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`（384 维）、`BAAI/bge-small-zh-v1.5`（512 维，推荐轻量中文）等；以 `fastembed` 实际支持列表为准。
+- 模型在首次召回/写入时惰性加载（下载/加载期间该次调用会变慢）；加载/推理失败转为安全 Provider 错误，再由 memory service 转为 warning。ONNX 推理在工作线程中串行执行，避免共享模型并发问题。
+- 模型维度由实际向量决定；若 Milvus 已有集合维度与当前模型不一致会显式失败，需要更换集合或模型。
+
+两种 provider 的共同约束：返回向量数量必须与输入一致、维度一致、值为有限数字；否则抛出安全错误，由 service 转为 warning。仓库离线单测使用 fake embedder 做回归，不代表真实验收；真实验收使用上述真实模型（见第 9 节）。
 
 ## 6. 配置
 
@@ -95,12 +105,14 @@ Planner.plan(recalled_preferences=...)
 | `MEMORY_TOP_K` | `5` | 每次召回的最大条数 |
 | `MEMORY_MIN_SCORE` | `0.35` | COSINE 相似度阈值（-1..1；低于阈值丢弃） |
 | `MEMORY_MAX_ITEMS_PER_TRIP` | `20` | 单次行程最多写入/更新条数 |
+| `EMBEDDING_PROVIDER` | `openai` | `openai`（HTTP 兼容接口）或 `local`（fastembed 本地开源模型，无需 Key） |
 | `EMBEDDING_MODEL` | 空 | 启用 `milvus` 时必填 |
-| `EMBEDDING_API_BASE` | LLM base 或 `https://api.openai.com/v1` | OpenAI 兼容前缀 |
-| `EMBEDDING_API_KEY` | LLM key | 专用 embedding 密钥 |
-| `EMBEDDING_TIMEOUT_SECONDS` | `20` | embedding HTTP 超时 |
+| `EMBEDDING_API_BASE` | LLM base 或 `https://api.openai.com/v1` | `openai` provider 的前缀 |
+| `EMBEDDING_API_KEY` | LLM key | `openai` provider 的密钥（`local` 不需要） |
+| `EMBEDDING_TIMEOUT_SECONDS` | `20` | `openai` provider 的 HTTP 超时 |
+| `EMBEDDING_CACHE_DIR` | `data/fastembed_cache` | `local` provider 的模型下载/缓存目录（已 gitignore） |
 
-`MEMORY_BACKEND=milvus` 但缺少 `EMBEDDING_MODEL` 或密钥时，应用/CLI 启动阶段抛出配置错误（明确失败）；Milvus 服务暂时不可用或 embedding 请求失败则不会阻止规划，相关 warning 会出现在 plan.warnings、`TripRecord.memory.warnings`、SSE 事件与日志中。
+`MEMORY_BACKEND=milvus` 但缺少 `EMBEDDING_MODEL`，或 `EMBEDDING_PROVIDER=openai` 时缺少密钥，应用/CLI 启动阶段抛出配置错误（明确失败）；Milvus 服务暂时不可用或 embedding 推理/请求失败则不会阻止规划，相关 warning 会出现在 plan.warnings、`TripRecord.memory.warnings`、SSE 事件与日志中。
 
 ## 7. 启动 Milvus
 
@@ -118,6 +130,16 @@ MILVUS_URI=http://milvus:19530
 EMBEDDING_MODEL=你的embedding模型
 EMBEDDING_API_BASE=https://你的兼容接口/v1
 EMBEDDING_API_KEY=你的密钥
+```
+
+或使用本地开源模型（无需 embedding Key；Docker 中模型缓存位于持久化卷 `/data/fastembed_cache`）：
+
+```dotenv
+MEMORY_BACKEND=milvus
+MILVUS_URI=http://milvus:19530
+EMBEDDING_PROVIDER=local
+EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_CACHE_DIR=/data/fastembed_cache
 ```
 
 两个 Compose 文件使用同一项目网络，API 容器默认 `MILVUS_URI=http://milvus:19530`。只用主 Compose 且 `MEMORY_BACKEND=disabled` 时 Milvus 不会启动。宿主机直接运行 CLI/API 时把 `MILVUS_URI` 设为 `http://localhost:19530`。也可以指向 Zilliz Cloud 等任何 Milvus 服务，无需本地 Docker。
@@ -138,8 +160,17 @@ EMBEDDING_API_KEY=你的密钥
 uv run pytest tests/unit/test_memory.py tests/unit/test_milvus_store.py tests/integration/test_memory_workflow.py
 ```
 
-离线测试覆盖：偏好提取（显式字段、去重、截断）、稳定 ID、user_id 校验、embedding 请求/响应校验与错误映射、Milvus schema/upsert/search filter/维度冲突/异常包装（使用 fake Milvus client）、服务层阈值与失败降级、跨会话召回并注入 Planner 输入、API roundtrip/校验/诊断、旧 SQLite schema 迁移。
+离线测试覆盖：偏好提取（显式字段、去重、截断）、稳定 ID、user_id 校验、embedding 请求/响应校验与错误映射、本地 `LocalEmbeddings` 惰性加载/推理/错误处理（注入 fake 模型）、Milvus schema/upsert/search filter/维度冲突/异常包装（使用 fake Milvus client）、服务层阈值与失败降级、跨会话召回并注入 Planner 输入、API roundtrip/校验/诊断、旧 SQLite schema 迁移。
 
-真实 Milvus 验证记录（本机 Docker，`milvusdb/milvus:v2.6.27` + `milvusdb/minio` + etcd，pymilvus 3.0.7）：创建集合、3 条 upsert、按 user_id 过滤的向量检索（同用户返回 2 条、其他用户隔离）、列表、同 ID upsert 覆盖、维度冲突检测、service recall/remember 均通过；验证后已删除临时集合。
+真实 Milvus + 本地 BGE 验证记录（本机 Docker，`milvusdb/milvus:v2.6.27` + `milvusdb/minio` + etcd，pymilvus 3.0.7）：
 
-完整应用验证：以 `create_app(settings)` 启动 FastAPI（真实 Milvus + 本地 OpenAI 兼容 embeddings 桩，非真实 embedding 模型），通过 `POST /api/trips` 连续提交两次同一 `user_id` 的请求：第一次 `memory.stored_count=4`、`recalled=0`；第二次召回 4 条（含相似度）且 Planner 获得记忆上下文；`GET /api/memories` 与 `/api/system/status` 返回正确；所有流程均 `warnings=[]`。验证后删除临时集合。真实 embedding 服务/真实 LLM 的语义质量不在离线测试范围内。
+- 模型 `BAAI/bge-small-zh-v1.5`（512 维）首次下载并加载约 28 秒；真实 `UserMemoryService`：首次 recall 为空，写入 6 条，再召回 5 条（相似度 0.5308～0.7004），其他用户召回为空，list 返回 6 条，无 warnings。
+- 存储层创建集合、按 `user_id` 过滤的 COSINE 检索、列表、同 ID upsert 覆盖、维度冲突检测均通过；验证后临时集合已删除。
+
+完整应用验证（真实 `deepseek-flash` LLM + `TOOL_PROVIDER=live` + 真实高德 MCP + 本地 BGE embedding + 真实 Milvus + SQLite/FastAPI）：
+
+- 2026-12-28（周一）运行：写入 4 条偏好；第二次同 `user_id` 运行召回 4 条（相似度 0.4902～0.7318）并注入 Planner；Research 三个分支均 `completed`，高德四工具全部成功；由于故宫周一闭馆与固定日期/硬性要求冲突，Reviewer 如实返回 `unresolved_issues`。
+- 2026-12-29（周二）运行：首次写入 5 条偏好；`status=completed`、`review_status=passed_with_warnings`、`replan_attempts=0`，行程包含真实 OpenStreetMap 与高德来源地点，未出现任何 `mock` 数据来源。
+- 另一轮 2 天真实运行：首次写入 6 条，第二次召回 5 条（相似度 0.5268～0.7220）并触发真实 Reviewer 重规划（`plan_version=2`）。
+
+上述验收均使用真实外部服务；验证后临时 Milvus 集合已删除。真实 LLM 的语义质量不作离线自动评分；本地 embedding 的语义质量受所选开源模型能力限制。

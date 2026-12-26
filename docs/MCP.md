@@ -96,12 +96,16 @@ uv run pytest tests/unit/test_mcp_amap.py tests/unit/test_mcp_integration.py tes
 
 覆盖：高德 HTTP 响应归一化与错误映射、MCP Server 工具契约、MCP JSON Schema → Pydantic 参数模型、真实 stdio MCP 协议往返（测试用本地 fake MCP Server）、工具白名单（未知/未授权/非法参数不执行）、Research 工作流经 Harness 调用 MCP 并合并 `WeatherInfo`/`Place`、运行时缺失工具/启动失败诊断。
 
-真实高德验收需要你自己的 `AMAP_API_KEY`（本仓库开发环境未提供 Key，因此没有执行真实高德调用）：
+真实高德验收需要你自己的 `AMAP_API_KEY`。本仓库开发环境已配置真实高德 Key，并在 2026-12-26 完成真实验收：
+
+- **四个 MCP 工具全部经真实高德 Web 服务调用成功**：`maps_weather`（北京 2026-12-26～29 预报）、`maps_geo`（天安门 → 经纬度 116.397463, 39.909187）、`maps_regeocode`（坐标 → 北京市东城区天安门）、`maps_input_tips`（北京“故宫”返回 10 个候选，`data_origin=provider`）。
+- 完整真实 API 工作流（真实 `deepseek-flash` LLM + `TOOL_PROVIDER=live` + 真实高德 MCP + 本地 BGE embedding + 真实 Milvus）中，高德四个工具全部实际出现在 `trace.tool_records` 且状态为 `success`；行程中出现了高德来源的餐厅候选（`source_name=高德地图 (Amap Web Service)`）。
+- 真实高德调用期间发现并修复了 httpx 日志可能暴露 `key=` 的问题：高德 MCP 子进程/应用日志现在对查询参数中的敏感值做脱敏，并抑制 httpx INFO 请求日志。
+
+本地复现命令（需真实 Key；不要把 Key 写入脚本或提交）：
 
 ```bash
-# 至少配置一个支持 tool calling 的真实 LLM；演示时可用 LLM_PROVIDER=mock 验证工具轨迹
-export AMAP_MCP_ENABLED=true
-export AMAP_API_KEY=你的高德Key
+# .env 中配置 AMAP_MCP_ENABLED=true、AMAP_MCP_TRANSPORT=stdio、AMAP_API_KEY=...
 uv run uvicorn app.main:app --reload
 # 提交一个中国城市的行程后，检查 /api/trips/{id} 的 trace.tool_records 与 research.weather
 ```
