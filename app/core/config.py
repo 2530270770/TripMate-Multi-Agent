@@ -39,8 +39,8 @@ class Settings(BaseSettings):
     tool_provider: str = "live"
     # Live open-data provider (TOOL_PROVIDER=live): public, key-free services.
     nominatim_url: str = "https://nominatim.openstreetmap.org"
-    overpass_url: str = "https://overpass.openstreetmap.fr/api/interpreter"
-    overpass_fallback_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_fallback_url: str = "https://overpass.kumi.systems/api/interpreter"
     open_meteo_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
     open_meteo_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
     routing_url: str = "https://routing.openstreetmap.de"
@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     embedding_api_base: str | None = None
     embedding_api_key: SecretStr | None = None
     embedding_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
-    # Required only for EMBEDDING_PROVIDER=local (real local fastembed ONNX model, no API key).
+    # Required only for EMBEDDING_PROVIDER=local (real fastembed ONNX model, no API key).
     embedding_cache_dir: str = "data/fastembed_cache"
 
     # Harness limits
@@ -152,6 +152,13 @@ class Settings(BaseSettings):
     @property
     def llm_model_name(self) -> str:
         return self.llm_model or ("mock-travel" if self.llm_provider == "mock" else "")
+
+    @property
+    def is_deepseek_model(self) -> bool:
+        """Detect DeepSeek even when accessed through a custom OpenAI-compatible gateway."""
+        model = self.llm_model_name.lower()
+        api_base = (self.llm_api_base or "").lower()
+        return "deepseek" in model or "deepseek" in api_base
 
 
 @lru_cache
