@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_temperature: float = 0.0
     llm_request_timeout_seconds: float = Field(default=90.0, gt=0, le=300)
-    planner_max_output_tokens: int = Field(default=1200, ge=512, le=12000)
+    planner_max_output_tokens: int = Field(default=4000, ge=512, le=12000)
 
     # Travel data provider
     tool_provider: str = "live"
