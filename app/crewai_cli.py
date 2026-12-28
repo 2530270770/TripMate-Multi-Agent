@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,12 @@ def main() -> None:
     args = parser.parse_args()
 
     request = TravelRequest.model_validate_json(args.request_file.read_text(encoding="utf-8"))
-    result = run_crewai_trip(request, get_settings())
+    settings = get_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level, logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    result = run_crewai_trip(request, settings)
     print(json.dumps(result, ensure_ascii=False, indent=2, default=_json_default))
 
 
