@@ -4,7 +4,7 @@
 
 **项目状态：M1–M6 全部完成**（按 `docs/DEVELOPMENT_SPEC.md` 逐阶段实现、测试、更新文档并提交）。默认使用离线 **Mock LLM + Mock 数据 Provider**，无需任何 API Key 即可完整演示；也支持 **真实 LLM + 真实开放数据**（`TOOL_PROVIDER=live`，OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key），配置见 [docs/LIVE.md](docs/LIVE.md)。
 
-TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。
+TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。\n\n本分支还提供一套独立的实验性 CrewAI 多智能体实现，保留 LangGraph 主流程不变，详见 [docs/CREWAI.md](docs/CREWAI.md)。
 
 ---
 
