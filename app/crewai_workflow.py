@@ -38,7 +38,7 @@ def _run_async(coro: Any) -> Any:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(coro)
-    raise RuntimeError("CrewAI sync tools cannot run inside an active event loop; call from a sync worker.")
+    raise RuntimeError(\n        "CrewAI sync tools cannot run inside an active event loop; call from a sync worker."\n    )
 
 
 def _json(value: Any) -> str:
@@ -49,7 +49,7 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _build_research_tools(provider: TravelDataProvider) -> list[Any]:
+def _build_research_tools(provider: TravelDataProvider) -> dict[str, list[Any]]:
     """Adapt TripMate's provider protocol to CrewAI's custom-tool contract."""
     from crewai.tools import tool
 
@@ -76,7 +76,7 @@ def _build_research_tools(provider: TravelDataProvider) -> list[Any]:
         """Get weather records for a location and ISO date range (YYYY-MM-DD)."""
         from datetime import date
 
-        result = _run_async(provider.get_weather(location, date.fromisoformat(start_date), date.fromisoformat(end_date)))
+        result = _run_async(\n            provider.get_weather(location, date.fromisoformat(start_date), date.fromisoformat(end_date))\n        )
         return _json(result)
 
     @tool("search_destination_info")
@@ -93,7 +93,7 @@ def _build_research_tools(provider: TravelDataProvider) -> list[Any]:
 
     return {
         "attractions": [search_attractions, get_place_details],
-        "restaurants": [search_restaurants],
+        "restaurants": [search_restaurants, get_place_details],
         "context": [get_weather, search_destination_info, search_route],
     }
 
@@ -124,7 +124,7 @@ def _build_llm(settings: Settings) -> Any:
     return LLM(**kwargs)
 
 
-def _make_agent(Agent: Any, *, role: str, goal: str, backstory: str, llm: Any, tools: list[Any] | None = None) -> Any:
+def _make_agent(\n    Agent: Any,\n    *,\n    role: str,\n    goal: str,\n    backstory: str,\n    llm: Any,\n    tools: list[Any] | None = None,\n) -> Any:
     return Agent(
         role=role,
         goal=goal,
