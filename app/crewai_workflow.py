@@ -12,6 +12,8 @@ import json
 import os
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.core.config import Settings
 from app.core.exceptions import ConfigurationError, PlanAssemblyError
 from app.models.itinerary import PlanDraft, PlanReviewStatus, TravelPlan
@@ -38,6 +40,9 @@ def _run_async(coro: Any) -> Any:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(coro)
+    close = getattr(coro, "close", None)
+    if callable(close):
+        close()
     raise RuntimeError(
         "CrewAI sync tools cannot run inside an active event loop; call from a sync worker."
     )
@@ -149,13 +154,30 @@ def _make_agent(
     )
 
 
-def _task_model(task: Any, model_type: type[Any], label: str) -> Any:
+def _task_model(
+    task: Any,
+    model_type: type[Any],
+    label: str,
+    *,
+    expected_branch: str | None = None,
+) -> Any:
     output = getattr(task, "output", None)
     parsed = getattr(output, "pydantic", None)
     if parsed is None:
         raw = getattr(output, "raw", None)
         raise CrewAIWorkflowError(f"{label} did not return valid {model_type.__name__} output: {raw!r}")
-    return model_type.model_validate(parsed)
+    try:
+        result = model_type.model_validate(parsed)
+    except ValidationError as exc:
+        raise CrewAIWorkflowError(
+            f"{label} returned invalid {model_type.__name__}: {exc}"
+        ) from exc
+    if expected_branch is not None and getattr(result, "branch", None) != expected_branch:
+        actual = getattr(result, "branch", None)
+        raise CrewAIWorkflowError(
+            f"{label} returned branch={actual!r}; expected {expected_branch!r}."
+        )
+    return result
 
 
 def _review_plan(
@@ -424,10 +446,24 @@ class CrewAITripRunner:
         }
         crew.kickoff(inputs=inputs)
         branches = [
-            _task_model(tasks[name], ResearchBranchResult, f"{name.title()} Research Agent")
+            _task_model(
+                tasks[name],
+                ResearchBranchResult,
+                f"{name.title()} Research Agent",
+                expected_branch=name,
+            )
             for name in ("attractions", "restaurants", "context")
         ]
         research = merge_research_branches(branches)
+        branch_errors = [
+            f"{branch.branch} research failed: {branch.error}"
+            for branch in branches
+            if not branch.ok and branch.error
+        ]
+        if branch_errors:
+            research = research.model_copy(
+                update={"warnings": list(dict.fromkeys([*research.warnings, *branch_errors]))}
+            )
         draft = _task_model(tasks["planner"], PlanDraft, "Planner Agent")
         semantic = _task_model(tasks["reviewer"], SemanticReviewOutput, "Reviewer Agent")
 
