@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from typing import Any
 
@@ -23,6 +24,9 @@ from app.models.travel import ResearchBundle, TravelRequest
 from app.services.planning import assemble_plan
 from app.services.providers import TravelDataProvider, create_travel_provider
 from app.services.validation import validate_plan
+
+
+logger = logging.getLogger(__name__)
 
 
 class CrewAIWorkflowError(RuntimeError):
@@ -141,6 +145,7 @@ def _make_agent(
     backstory: str,
     llm: Any,
     tools: list[Any] | None = None,
+    max_iter: int = 8,
 ) -> Any:
     return Agent(
         role=role,
@@ -150,7 +155,7 @@ def _make_agent(
         tools=tools or [],
         verbose=False,
         allow_delegation=False,
-        max_iter=8,
+        max_iter=max_iter,
     )
 
 
@@ -237,6 +242,7 @@ class CrewAITripRunner:
             goal="Clarify and preserve every explicit travel constraint before downstream work.",
             backstory="You coordinate a travel-planning team and never invent missing dates, budgets, or preferences.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
         )
         attraction_researcher = _make_agent(
             Agent,
@@ -437,6 +443,12 @@ class CrewAITripRunner:
 
     def run(self, request: TravelRequest) -> dict[str, Any]:
         """Execute a complete CrewAI trip-planning run and return typed results."""
+        logger.info(
+            "Starting CrewAI trip workflow: destinations=%s, agent_step_limit=%d, max_replans=%d",
+            request.destinations,
+            self.settings.max_agent_steps,
+            self.settings.max_replanning_attempts,
+        )
         crew, tasks = self._build_initial_crew(request)
         inputs = {
             "request_json": request.model_dump_json(indent=2),
@@ -444,7 +456,9 @@ class CrewAITripRunner:
             "start_date": request.start_date.isoformat(),
             "end_date": request.end_date.isoformat(),
         }
+        logger.info("CrewAI initial crew kickoff started")
         crew.kickoff(inputs=inputs)
+        logger.info("CrewAI initial crew kickoff completed")
         branches = [
             _task_model(
                 tasks[name],
@@ -455,12 +469,19 @@ class CrewAITripRunner:
             for name in ("attractions", "restaurants", "context")
         ]
         research = merge_research_branches(branches)
+        logger.info(
+            "CrewAI research merged: attractions=%d, restaurants=%d, context_warnings=%d",
+            len(branches[0].places),
+            len(branches[1].places),
+            len(research.warnings),
+        )
         branch_errors = [
             f"{branch.branch} research failed: {branch.error or 'unspecified error'}"
             for branch in branches
             if not branch.ok
         ]
         if branch_errors:
+            logger.warning("CrewAI research branch failures: %s", "; ".join(branch_errors))
             research = research.model_copy(
                 update={"warnings": list(dict.fromkeys([*research.warnings, *branch_errors]))}
             )
@@ -482,6 +503,7 @@ class CrewAITripRunner:
         replans = 0
         while not review.passed and replans < self.settings.max_replanning_attempts:
             replans += 1
+            logger.info("CrewAI revision attempt %d/%d started", replans, self.settings.max_replanning_attempts)
             revision_crew, planner_task, reviewer_task = self._build_revision_crew(
                 request, research, plan, review
             )
@@ -506,7 +528,19 @@ class CrewAITripRunner:
             except PlanAssemblyError as exc:
                 raise CrewAIWorkflowError(exc.message) from exc
             plan, review = _review_plan(plan, request, revised_semantic, self.model_name)
+            logger.info(
+                "CrewAI revision attempt %d completed: passed=%s, issue_count=%d",
+                replans,
+                review.passed,
+                len(review.issues),
+            )
 
+        logger.info(
+            "CrewAI trip workflow finished: passed=%s, replans=%d, issue_count=%d",
+            review.passed,
+            replans,
+            len(review.issues),
+        )
         return {
             "request": request,
             "research": research,
