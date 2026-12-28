@@ -17,6 +17,7 @@ from app.core.exceptions import ConfigurationError, PlanAssemblyError
 from app.models.itinerary import PlanDraft, PlanReviewStatus, TravelPlan
 from app.models.review import ReviewResult, SemanticReviewOutput, combine_reviews
 from app.models.travel import ResearchBundle, TravelRequest
+from app.agents.research import ResearchBranchResult, merge_research_branches
 from app.services.planning import assemble_plan
 from app.services.providers import TravelDataProvider, create_travel_provider
 from app.services.validation import validate_plan
@@ -64,6 +65,12 @@ def _build_research_tools(provider: TravelDataProvider) -> list[Any]:
         result = _run_async(provider.search_restaurants(destination, split_csv(preferences), 8))
         return _json(result)
 
+    @tool("get_place_details")
+    def get_place_details(place_id: str) -> str:
+        """Fetch complete details for a place_id previously returned by an attraction or restaurant search."""
+        result = _run_async(provider.get_place_details(place_id))
+        return _json(result) if result is not None else "{}"
+
     @tool("get_weather")
     def get_weather(location: str, start_date: str, end_date: str) -> str:
         """Get weather records for a location and ISO date range (YYYY-MM-DD)."""
@@ -84,7 +91,11 @@ def _build_research_tools(provider: TravelDataProvider) -> list[Any]:
         result = _run_async(provider.search_route(origin, destination, mode))
         return _json(result)
 
-    return [search_attractions, search_restaurants, get_weather, search_destination_info, search_route]
+    return {
+        "attractions": [search_attractions, get_place_details],
+        "restaurants": [search_restaurants],
+        "context": [get_weather, search_destination_info, search_route],
+    }
 
 
 def _build_llm(settings: Settings) -> Any:
@@ -183,7 +194,7 @@ class CrewAITripRunner:
         self.model_name = settings.llm_model_name or "configured-crewai-model"
         self.tools = _build_research_tools(self.provider)
 
-    def _build_initial_crew(self, request: TravelRequest) -> tuple[Any, list[Any]]:
+    def _build_initial_crew(self, request: TravelRequest) -> tuple[Any, dict[str, Any]]:
         from crewai import Agent, Crew, Process, Task
 
         supervisor = _make_agent(
@@ -193,13 +204,29 @@ class CrewAITripRunner:
             backstory="You coordinate a travel-planning team and never invent missing dates, budgets, or preferences.",
             llm=self.llm,
         )
-        researcher = _make_agent(
+        attraction_researcher = _make_agent(
             Agent,
-            role="Destination Research Specialist",
-            goal="Collect sourced attractions, restaurants, weather, routes, and destination context.",
-            backstory="You are a careful travel researcher. You use provider tools and preserve source metadata.",
+            role="Attraction Research Specialist",
+            goal="Find sourced attractions for every destination and preserve place identifiers.",
+            backstory="You research attractions only and use provider-backed tools; never invent a place.",
             llm=self.llm,
-            tools=self.tools,
+            tools=self.tools["attractions"],
+        )
+        restaurant_researcher = _make_agent(
+            Agent,
+            role="Restaurant Research Specialist",
+            goal="Find sourced restaurants for every destination and preserve place identifiers.",
+            backstory="You research restaurants only and use provider-backed tools; never invent a restaurant.",
+            llm=self.llm,
+            tools=self.tools["restaurants"],
+        )
+        context_researcher = _make_agent(
+            Agent,
+            role="Travel Context Research Specialist",
+            goal="Collect weather, destination context, and route estimates for the trip.",
+            backstory="You collect contextual travel data and preserve source metadata and uncertainty.",
+            llm=self.llm,
+            tools=self.tools["context"],
         )
         planner = _make_agent(
             Agent,
@@ -219,36 +246,64 @@ class CrewAITripRunner:
             description=(
                 "Review this structured travel request and produce a concise constraint brief. "
                 "Preserve all dates, destinations, traveler count, budget/currency/budget basis, interests, "
-                "pace, transport and accommodation preferences, and hard requirements. Do not change values.\n"
+                "pace, transport and accommodation preferences, and hard requirements. Do not change values.\\n"
                 "REQUEST: {request_json}"
             ),
             expected_output="A concise, complete travel constraint brief with no invented details.",
             agent=supervisor,
         )
-        research_task = Task(
+        attractions_task = Task(
             description=(
-                "Research every destination in the request. Call search_attractions and search_restaurants "
-                "for EACH destination; call get_weather and search_destination_info for EACH destination. "
-                "Use search_route where route estimates are useful. Preserve every returned field including "
-                "place_id, source_name, source_url, retrieved_at and data_origin. Do not fabricate records. "
-                "Return a ResearchBundle with attractions, restaurants, weather, destination_info, routes, warnings.\n"
-                "REQUEST: {request_json}\nCONSTRAINT BRIEF: use the preceding supervisor task."
+                "Research attractions for EVERY destination. Call search_attractions for each destination, "
+                "then use get_place_details for useful candidates. Preserve returned place_id and all source "
+                "metadata. Return ResearchBranchResult with branch='attractions' and place records in places. "
+                "Do not include restaurants, weather, or invented records.\\nREQUEST: {request_json}"
             ),
-            expected_output="A valid ResearchBundle JSON object containing only tool-backed research records.",
-            agent=researcher,
+            expected_output="A valid ResearchBranchResult for the attractions branch.",
+            agent=attraction_researcher,
+            tools=self.tools["attractions"],
             context=[supervisor_task],
-            output_pydantic=ResearchBundle,
+            async_execution=True,
+            output_pydantic=ResearchBranchResult,
+        )
+        restaurants_task = Task(
+            description=(
+                "Research restaurants for EVERY destination. Call search_restaurants for each destination, "
+                "then use get_place_details for useful candidates. Preserve returned place_id and all source "
+                "metadata. Return ResearchBranchResult with branch='restaurants' and place records in places. "
+                "Do not include attractions, weather, or invented records.\\nREQUEST: {request_json}"
+            ),
+            expected_output="A valid ResearchBranchResult for the restaurants branch.",
+            agent=restaurant_researcher,
+            tools=self.tools["restaurants"],
+            context=[supervisor_task],
+            async_execution=True,
+            output_pydantic=ResearchBranchResult,
+        )
+        context_task = Task(
+            description=(
+                "For EVERY destination call get_weather for the full trip date range and "
+                "search_destination_info. Use search_route when useful. Preserve source metadata and uncertainty. "
+                "Return ResearchBranchResult with branch='context', weather, destination_info, routes and warnings. "
+                "Do not invent records.\\nREQUEST: {request_json}"
+            ),
+            expected_output="A valid ResearchBranchResult for the context branch.",
+            agent=context_researcher,
+            tools=self.tools["context"],
+            context=[supervisor_task],
+            async_execution=True,
+            output_pydantic=ResearchBranchResult,
         )
         planner_task = Task(
             description=(
-                "Create a PlanDraft for the complete trip. Use only place_id values present in the ResearchBundle. "
-                "Schedule activities within the requested dates, respect the requested pace and preferences, "
-                "and avoid overfilling each day. Do not invent place IDs, prices, or provenance. "
-                "Return daily_itineraries, warnings and summary.\nREQUEST: {request_json}"
+                "Create a PlanDraft for the complete trip. Use only place_id values present in the three "
+                "research branch outputs. Schedule activities within the requested dates, respect the requested "
+                "pace and preferences, and avoid overfilling each day. Do not invent place IDs, prices, or "
+                "provenance.\\nREQUEST: {request_json}"
             ),
             expected_output="A valid PlanDraft JSON object.",
             agent=planner,
-            context=[supervisor_task, research_task],
+            context=[supervisor_task, attractions_task, restaurants_task, context_task],
             output_pydantic=PlanDraft,
         )
         reviewer_task = Task(
@@ -256,21 +311,42 @@ class CrewAITripRunner:
                 "Review the proposed itinerary against the original travel request and research. "
                 "Focus on preference fit, geographic coherence, realistic pacing, missing information, "
                 "and unsupported assumptions. Return SemanticReviewOutput with passed, issues, summary. "
-                "Do not recalculate budget or time overlaps; deterministic code handles those.\n"
+                "Do not recalculate budget or time overlaps; deterministic code handles those.\\n"
                 "REQUEST: {request_json}"
             ),
             expected_output="A valid SemanticReviewOutput JSON object.",
             agent=reviewer,
-            context=[supervisor_task, research_task, planner_task],
+            context=[supervisor_task, attractions_task, restaurants_task, context_task, planner_task],
             output_pydantic=SemanticReviewOutput,
         )
         crew = Crew(
-            agents=[supervisor, researcher, planner, reviewer],
-            tasks=[supervisor_task, research_task, planner_task, reviewer_task],
+            agents=[
+                supervisor,
+                attraction_researcher,
+                restaurant_researcher,
+                context_researcher,
+                planner,
+                reviewer,
+            ],
+            tasks=[
+                supervisor_task,
+                attractions_task,
+                restaurants_task,
+                context_task,
+                planner_task,
+                reviewer_task,
+            ],
             process=Process.sequential,
             verbose=False,
         )
-        return crew, [supervisor_task, research_task, planner_task, reviewer_task]
+        return crew, {
+            "supervisor": supervisor_task,
+            "attractions": attractions_task,
+            "restaurants": restaurants_task,
+            "context": context_task,
+            "planner": planner_task,
+            "reviewer": reviewer_task,
+        }
 
     def _build_revision_crew(
         self,
@@ -335,9 +411,13 @@ class CrewAITripRunner:
             "end_date": request.end_date.isoformat(),
         }
         crew.kickoff(inputs=inputs)
-        research = _task_model(tasks[1], ResearchBundle, "Research Agent")
-        draft = _task_model(tasks[2], PlanDraft, "Planner Agent")
-        semantic = _task_model(tasks[3], SemanticReviewOutput, "Reviewer Agent")
+        branches = [
+            _task_model(tasks[name], ResearchBranchResult, f"{name.title()} Research Agent")
+            for name in ("attractions", "restaurants", "context")
+        ]
+        research = merge_research_branches(branches)
+        draft = _task_model(tasks["planner"], PlanDraft, "Planner Agent")
+        semantic = _task_model(tasks["reviewer"], SemanticReviewOutput, "Reviewer Agent")
 
         try:
             plan = assemble_plan(
