@@ -72,7 +72,7 @@ uv run pytest
 
 ## 设计边界与限制
 
-- CrewAI 通过 `Process.sequential` 明确执行 Supervisor → Research → Planner → Reviewer；审核失败时按 `MAX_REPLANNING_ATTEMPTS` 有界重规划。
+- CrewAI 通过 `Process.sequential` 编排 Supervisor → 三个 `async_execution=True` Research Task（景点、餐厅、环境信息）→ Planner → Reviewer；三个研究任务并发执行，之后由原有 `merge_research_branches` 确定性合并。审核失败时按 `MAX_REPLANNING_ATTEMPTS` 有界重规划。
 - Research 工具是对既有异步 `TravelDataProvider` 的适配，返回的结构化数据会保留来源字段。
 - 工具适配层通过同步 CrewAI Tool 调用异步 Provider，因此本 CLI 必须在普通同步执行上下文中运行；不要直接在已有 asyncio event loop 中调用 `CrewAITripRunner.run`。
 - 当前 CrewAI 实验入口是独立 CLI，不接管现有 FastAPI/Streamlit 服务，也不提供 LangGraph 的 checkpoint/resume/HITL 能力。
