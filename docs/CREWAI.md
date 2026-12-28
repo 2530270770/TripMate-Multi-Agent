@@ -92,10 +92,22 @@ uv run python -m app.crewai_cli request.json
 uv run pytest
 ```
 
+CLI 会输出带时间戳的工作流日志，包括初始 Crew 启停、研究分支合并数量、分支失败 warning、每轮 revision 结果和最终审核状态。日志不输出请求正文、模型密钥或完整工具返回，避免把旅行请求和外部数据直接写入普通运行日志。
+
+```bash
+# 可在 .env 中调整
+MAX_AGENT_STEPS=6
+MAX_REPLANNING_ATTEMPTS=2
+LOG_LEVEL=INFO
+```
+```
+
 ## 设计边界与已知限制
 
 - 当前 CrewAI 实验入口是独立 CLI，不接管现有 FastAPI / Streamlit 服务，也不提供 LangGraph 的 checkpoint、resume 和 HITL 能力。
 - CrewAI Tool 使用同步接口适配异步 `TravelDataProvider`。因此 `CrewAITripRunner.run` 应从同步 CLI/worker 调用，不能直接在已有 asyncio event loop 中调用。
 - 目前 CrewAI 路径要求 OpenAI-compatible LLM；尚未为项目的 `MockTravelChatModel` 实现 CrewAI BaseLLM adapter。
 - 研究分支输出、分支身份和 Planner / Reviewer 的 Pydantic 输出会在进入业务层前校验；模型生成内容仍需通过真实模型集成测试评估质量。
+- 每个 Agent 的 `max_iter` 复用 `MAX_AGENT_STEPS`，避免 CrewAI Agent 无限迭代；revision 次数继续由 `MAX_REPLANNING_ATTEMPTS` 限制。该限制控制 Agent 迭代次数，不等同于端到端墙钟超时或严格 Token 预算。
+- 工作流通过 Python logging 记录阶段级事件；当前尚未提供逐次 LLM token/cost 统计，也未对每个 provider tool call 实施全局计数器。
 - 当前单元测试覆盖参数解析、结构化输出校验和 async tool bridge；真实 LLM、真实 Provider 的端到端表现需要配置服务后单独验证。
