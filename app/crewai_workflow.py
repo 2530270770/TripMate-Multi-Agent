@@ -14,12 +14,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.agents.research import ResearchBranchResult, merge_research_branches
 from app.core.config import Settings
 from app.core.exceptions import ConfigurationError, PlanAssemblyError
 from app.models.itinerary import PlanDraft, PlanReviewStatus, TravelPlan
 from app.models.review import ReviewResult, SemanticReviewOutput, combine_reviews
 from app.models.travel import ResearchBundle, TravelRequest
-from app.agents.research import ResearchBranchResult, merge_research_branches
 from app.services.planning import assemble_plan
 from app.services.providers import TravelDataProvider, create_travel_provider
 from app.services.validation import validate_plan
@@ -456,9 +456,9 @@ class CrewAITripRunner:
         ]
         research = merge_research_branches(branches)
         branch_errors = [
-            f"{branch.branch} research failed: {branch.error}"
+            f"{branch.branch} research failed: {branch.error or 'unspecified error'}"
             for branch in branches
-            if not branch.ok and branch.error
+            if not branch.ok
         ]
         if branch_errors:
             research = research.model_copy(
