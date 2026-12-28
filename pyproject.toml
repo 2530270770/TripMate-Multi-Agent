@@ -1,7 +1,7 @@
 [project]
 name = "tripmate"
-version = "0.6.0"
-description = "TripMate - multi-agent travel planning with LangGraph, LangChain, and a lightweight agent harness"
+version = "0.7.0"
+description = "TripMate - multi-agent travel planning with LangGraph, CrewAI, LangChain, and a lightweight agent harness"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -11,6 +11,7 @@ dependencies = [
     "langchain-openai>=0.2",
     "langgraph>=0.2",
     "langgraph-checkpoint-sqlite>=2.0",
+    "crewai>=1.0.0",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "httpx>=0.27",
