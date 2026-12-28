@@ -1,29 +1,48 @@
 # CrewAI 多智能体实现（实验分支）
 
-本分支在不改动原 LangGraph 主流程的前提下，增加一套独立的 CrewAI 编排实现，便于对比两种框架。
+本分支在保留原 LangGraph 主流程的前提下，增加一套独立的 CrewAI 实现，用于对比图编排与角色/任务驱动编排。两套实现共享旅行数据 Provider、Pydantic 数据契约和确定性业务服务，不共享运行时状态。
 
 ## 架构
 
 ```text
 TravelRequest
     |
-Supervisor Agent       提取并守护原始旅行约束
+Supervisor Agent
+    |  提取原始旅行约束（日期、目的地、人数、预算、偏好）
     |
-Research Agent         调用 TripMate TravelDataProvider 工具
-    |                  attractions / restaurants / weather / destination / route
-    v
-Planner Agent          输出 Pydantic PlanDraft
-    |
-Reviewer Agent         输出 SemanticReviewOutput
-    |
-TripMate deterministic services
-    |                  assemble_plan / validate_plan / combine_reviews
-    +---- review failed --> Planner + Reviewer revision Crew (bounded)
-    |
-TravelPlan
+    +-------------------+-------------------+
+    |                   |                   |
+Attraction Research  Restaurant Research  Context Research
+    | async task         | async task         | async task
+    +-------------------+-------------------+
+                        |
+            merge_research_branches
+                        |
+                 Planner Agent
+                        |
+                 Reviewer Agent
+                        |
+          deterministic validation + merge
+                        |
+          review failed? -- yes --> bounded revision Crew
+                        |
+                    TravelPlan
 ```
 
-CrewAI 负责 Agent、Task、Crew 和顺序协作；TripMate 原有 Provider、Pydantic 契约、费用/时间确定性校验和计划组装仍由项目自身负责。原来的 LangGraph 工作流、API、Streamlit、Checkpoint/HITL 没有被替换。
+### Agent / Task 职责
+
+| Agent | CrewAI Task | 职责 |
+|---|---|---|
+| Supervisor | requirement brief | 保留用户原始旅行约束，不自行补造关键字段 |
+| Attraction Researcher | attractions | 调用景点搜索与地点详情工具 |
+| Restaurant Researcher | restaurants | 调用餐厅搜索与地点详情工具 |
+| Context Researcher | context | 查询天气、目的地信息和路线 |
+| Planner | plan | 只使用研究结果中的 `place_id` 输出 `PlanDraft` |
+| Reviewer | review | 输出语义审核结果；代码再执行确定性审核 |
+
+三个 Research Task 设置 `async_execution=True`，由 CrewAI 并发调度；任务结束后按类型校验输出，并通过项目原有的 `merge_research_branches` 合并。任何研究分支返回错误都会保留为 ResearchBundle warning，不静默丢弃。
+
+CrewAI 负责 Agent、Task、Crew 和执行编排；TripMate 负责 Provider 适配、Pydantic 数据契约、计划组装、预算/时间确定性校验及最终审核合并。审核失败后，Planner + Reviewer revision Crew 最多执行 `MAX_REPLANNING_ATTEMPTS` 次。
 
 ## 配置
 
@@ -38,11 +57,14 @@ TOOL_PROVIDER=mock
 MAX_REPLANNING_ATTEMPTS=2
 ```
 
-默认 LangGraph Mock LLM 不是 CrewAI 的 LLM backend，因此默认离线模式仍走原 LangGraph 入口。
+- `LLM_API_BASE` 可用于 OpenAI-compatible 服务；具体模型名和服务端兼容性取决于提供方。
+- 默认 LangGraph Mock LLM 不是 CrewAI LLM backend，因此默认离线模式仍走原 LangGraph 入口。
+- `TOOL_PROVIDER=mock` 使用合成旅行数据；它适合验证流程，不代表真实天气、路线或地点信息。
+- 不要把 API Key 提交到仓库。
 
 ## 运行
 
-准备一个符合 `TravelRequest` schema 的 JSON 文件，例如：
+准备一个符合 `TravelRequest` schema 的 JSON 文件：
 
 ```json
 {
@@ -70,11 +92,10 @@ uv run python -m app.crewai_cli request.json
 uv run pytest
 ```
 
-## 设计边界与限制
+## 设计边界与已知限制
 
-- CrewAI 通过 `Process.sequential` 编排 Supervisor → 三个 `async_execution=True` Research Task（景点、餐厅、环境信息）→ Planner → Reviewer；三个研究任务并发执行，之后由原有 `merge_research_branches` 确定性合并。审核失败时按 `MAX_REPLANNING_ATTEMPTS` 有界重规划。
-- Research 工具是对既有异步 `TravelDataProvider` 的适配，返回的结构化数据会保留来源字段。
-- 工具适配层通过同步 CrewAI Tool 调用异步 Provider，因此本 CLI 必须在普通同步执行上下文中运行；不要直接在已有 asyncio event loop 中调用 `CrewAITripRunner.run`。
-- 当前 CrewAI 实验入口是独立 CLI，不接管现有 FastAPI/Streamlit 服务，也不提供 LangGraph 的 checkpoint/resume/HITL 能力。
-- CrewAI LLM 与 LangGraph 的 `MockTravelChatModel` 目前没有统一适配；若要完全离线运行，需要另行实现 CrewAI BaseLLM adapter 或 mock Crew。
-- 测试应覆盖结构化输出解析、Provider 工具适配、确定性审核与重规划边界；真实模型的输出质量仍需在配置 API 后做集成验证。
+- 当前 CrewAI 实验入口是独立 CLI，不接管现有 FastAPI / Streamlit 服务，也不提供 LangGraph 的 checkpoint、resume 和 HITL 能力。
+- CrewAI Tool 使用同步接口适配异步 `TravelDataProvider`。因此 `CrewAITripRunner.run` 应从同步 CLI/worker 调用，不能直接在已有 asyncio event loop 中调用。
+- 目前 CrewAI 路径要求 OpenAI-compatible LLM；尚未为项目的 `MockTravelChatModel` 实现 CrewAI BaseLLM adapter。
+- 研究分支输出、分支身份和 Planner / Reviewer 的 Pydantic 输出会在进入业务层前校验；模型生成内容仍需通过真实模型集成测试评估质量。
+- 当前单元测试覆盖参数解析、结构化输出校验和 async tool bridge；真实 LLM、真实 Provider 的端到端表现需要配置服务后单独验证。
