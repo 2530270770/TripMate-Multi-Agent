@@ -280,7 +280,7 @@ class CrewAITripRunner:
             description=(
                 "Review this structured travel request and produce a concise constraint brief. "
                 "Preserve all dates, destinations, traveler count, budget/currency/budget basis, interests, "
-                "pace, transport and accommodation preferences, and hard requirements. Do not change values.\\n"
+                "pace, transport and accommodation preferences, and hard requirements. Do not change values.\n"
                 "REQUEST: {request_json}"
             ),
             expected_output="A concise, complete travel constraint brief with no invented details.",
@@ -291,7 +291,7 @@ class CrewAITripRunner:
                 "Research attractions for EVERY destination. Call search_attractions for each destination, "
                 "then use get_place_details for useful candidates. Preserve returned place_id and all source "
                 "metadata. Return ResearchBranchResult with branch='attractions' and place records in places. "
-                "Do not include restaurants, weather, or invented records.\\nREQUEST: {request_json}"
+                "Do not include restaurants, weather, or invented records.\nREQUEST: {request_json}"
             ),
             expected_output="A valid ResearchBranchResult for the attractions branch.",
             agent=attraction_researcher,
@@ -305,7 +305,7 @@ class CrewAITripRunner:
                 "Research restaurants for EVERY destination. Call search_restaurants for each destination, "
                 "then use get_place_details for useful candidates. Preserve returned place_id and all source "
                 "metadata. Return ResearchBranchResult with branch='restaurants' and place records in places. "
-                "Do not include attractions, weather, or invented records.\\nREQUEST: {request_json}"
+                "Do not include attractions, weather, or invented records.\nREQUEST: {request_json}"
             ),
             expected_output="A valid ResearchBranchResult for the restaurants branch.",
             agent=restaurant_researcher,
@@ -319,7 +319,7 @@ class CrewAITripRunner:
                 "For EVERY destination call get_weather for the full trip date range and "
                 "search_destination_info. Use search_route when useful. Preserve source metadata and uncertainty. "
                 "Return ResearchBranchResult with branch='context', weather, destination_info, routes and warnings. "
-                "Do not invent records.\\nREQUEST: {request_json}"
+                "Do not invent records.\nREQUEST: {request_json}"
             ),
             expected_output="A valid ResearchBranchResult for the context branch.",
             agent=context_researcher,
@@ -333,7 +333,7 @@ class CrewAITripRunner:
                 "Create a PlanDraft for the complete trip. Use only place_id values present in the three "
                 "research branch outputs. Schedule activities within the requested dates, respect the requested "
                 "pace and preferences, and avoid overfilling each day. Do not invent place IDs, prices, or "
-                "provenance.\\nREQUEST: {request_json}"
+                "provenance.\nREQUEST: {request_json}"
             ),
             expected_output="A valid PlanDraft JSON object.",
             agent=planner,
@@ -345,7 +345,7 @@ class CrewAITripRunner:
                 "Review the proposed itinerary against the original travel request and research. "
                 "Focus on preference fit, geographic coherence, realistic pacing, missing information, "
                 "and unsupported assumptions. Return SemanticReviewOutput with passed, issues, summary. "
-                "Do not recalculate budget or time overlaps; deterministic code handles those.\\n"
+                "Do not recalculate budget or time overlaps; deterministic code handles those.\n"
                 "REQUEST: {request_json}"
             ),
             expected_output="A valid SemanticReviewOutput JSON object.",
