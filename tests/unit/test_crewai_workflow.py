@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.agents.research import ResearchBranchResult
-from app.crewai_workflow import CrewAIWorkflowError, _run_async, _task_model, split_csv
+from app.crewai_workflow import CrewAIWorkflowError, _make_agent, _run_async, _task_model, split_csv
 
 
 def test_split_csv_trims_and_drops_empty_values() -> None:
@@ -64,3 +64,23 @@ async def test_run_async_closes_coroutine_when_called_inside_event_loop() -> Non
     with pytest.raises(RuntimeError, match="active event loop"):
         _run_async(coroutine)
     assert coroutine.cr_frame is None
+
+
+def test_make_agent_uses_configured_iteration_limit() -> None:
+    captured = {}
+
+    def fake_agent(**kwargs):
+        captured.update(kwargs)
+        return kwargs
+
+    _make_agent(
+        fake_agent,
+        role="Researcher",
+        goal="Research reliably",
+        backstory="A focused researcher",
+        llm=object(),
+        max_iter=3,
+    )
+
+    assert captured["max_iter"] == 3
+    assert captured["allow_delegation"] is False
