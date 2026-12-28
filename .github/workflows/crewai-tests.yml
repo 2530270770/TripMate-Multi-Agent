@@ -1,0 +1,26 @@
+name: CrewAI branch tests
+
+on:
+  push:
+    branches:
+      - feature/crewai-multi-agent
+  pull_request:
+    branches:
+      - feature/crewai-multi-agent
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install 3.11
+      - name: Install dependencies
+        run: uv sync --group dev
+      - name: Compile Python modules
+        run: uv run python -m compileall -q app tests
+      - name: Run test suite
+        run: uv run pytest
