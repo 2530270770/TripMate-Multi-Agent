@@ -54,7 +54,9 @@ LLM_MODEL=<your-model>
 LLM_API_BASE=<optional-openai-compatible-base-url>
 LLM_API_KEY=<your-api-key>
 TOOL_PROVIDER=mock
+MAX_AGENT_STEPS=6
 MAX_REPLANNING_ATTEMPTS=2
+LOG_LEVEL=INFO
 ```
 
 - `LLM_API_BASE` 可用于 OpenAI-compatible 服务；具体模型名和服务端兼容性取决于提供方。
@@ -92,14 +94,13 @@ uv run python -m app.crewai_cli request.json
 uv run pytest
 ```
 
-CLI 会输出带时间戳的工作流日志，包括初始 Crew 启停、研究分支合并数量、分支失败 warning、每轮 revision 结果和最终审核状态。日志不输出请求正文、模型密钥或完整工具返回，避免把旅行请求和外部数据直接写入普通运行日志。
+CLI 会输出带时间戳的工作流日志，包括初始 Crew 启停、研究分支合并数量、分支失败 warning、每轮 revision 结果和最终审核状态。日志不输出目的地名称、请求正文、模型密钥或完整工具返回，避免把旅行请求和外部数据直接写入普通运行日志。
 
 ```bash
 # 可在 .env 中调整
 MAX_AGENT_STEPS=6
 MAX_REPLANNING_ATTEMPTS=2
 LOG_LEVEL=INFO
-```
 ```
 
 ## 设计边界与已知限制
