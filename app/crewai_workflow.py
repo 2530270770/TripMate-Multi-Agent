@@ -102,15 +102,14 @@ def _build_llm(settings: Settings) -> Any:
     if not settings.llm_model_name:
         raise ConfigurationError("CrewAI mode requires LLM_MODEL.")
     model = settings.llm_model_name
-    if not model.startswith("openai/"):
-        model = f"openai/{model}"
     kwargs: dict[str, Any] = {
-        "model": model,
+        "model": model if settings.llm_api_base else (model if model.startswith("openai/") else f"openai/{model}"),
         "api_key": api_key,
         "temperature": settings.llm_temperature,
     }
     if settings.llm_api_base:
         kwargs["base_url"] = settings.llm_api_base
+        kwargs["custom_openai"] = True
     return LLM(**kwargs)
 
 
