@@ -243,6 +243,7 @@ class CrewAITripRunner:
             backstory="You coordinate a travel-planning team and never invent missing dates, budgets, or preferences.",
             llm=self.llm,
             max_iter=self.settings.max_agent_steps,
+            max_iter=self.settings.max_agent_steps,
         )
         attraction_researcher = _make_agent(
             Agent,
@@ -250,6 +251,7 @@ class CrewAITripRunner:
             goal="Find sourced attractions for every destination and preserve place identifiers.",
             backstory="You research attractions only and use provider-backed tools; never invent a place.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
             tools=self.tools["attractions"],
         )
         restaurant_researcher = _make_agent(
@@ -258,6 +260,7 @@ class CrewAITripRunner:
             goal="Find sourced restaurants for every destination and preserve place identifiers.",
             backstory="You research restaurants only and use provider-backed tools; never invent a restaurant.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
             tools=self.tools["restaurants"],
         )
         context_researcher = _make_agent(
@@ -266,6 +269,7 @@ class CrewAITripRunner:
             goal="Collect weather, destination context, and route estimates for the trip.",
             backstory="You collect contextual travel data and preserve source metadata and uncertainty.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
             tools=self.tools["context"],
         )
         planner = _make_agent(
@@ -274,6 +278,7 @@ class CrewAITripRunner:
             goal="Create a feasible structured itinerary using only researched place identifiers.",
             backstory="You optimize travel pace and preferences. You never invent place IDs or calculate costs yourself.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
         )
         reviewer = _make_agent(
             Agent,
@@ -281,6 +286,7 @@ class CrewAITripRunner:
             goal="Find semantic gaps and practical problems in the proposed itinerary.",
             backstory="You are a strict reviewer. Deterministic code separately checks budget and schedule arithmetic.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
         )
         supervisor_task = Task(
             description=(
@@ -403,6 +409,7 @@ class CrewAITripRunner:
             goal="Revise the itinerary while preserving all original travel constraints.",
             backstory="You revise plans using structured review feedback and researched place identifiers.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
         )
         reviewer = _make_agent(
             Agent,
@@ -410,6 +417,7 @@ class CrewAITripRunner:
             goal="Reassess the revised itinerary and identify remaining semantic issues.",
             backstory="You are a strict reviewer and never mark unresolved errors as passed.",
             llm=self.llm,
+            max_iter=self.settings.max_agent_steps,
         )
         planner_task = Task(
             description=(
@@ -444,8 +452,8 @@ class CrewAITripRunner:
     def run(self, request: TravelRequest) -> dict[str, Any]:
         """Execute a complete CrewAI trip-planning run and return typed results."""
         logger.info(
-            "Starting CrewAI trip workflow: destinations=%s, agent_step_limit=%d, max_replans=%d",
-            request.destinations,
+            "Starting CrewAI trip workflow: destination_count=%d, agent_step_limit=%d, max_replans=%d",
+            len(request.destinations),
             self.settings.max_agent_steps,
             self.settings.max_replanning_attempts,
         )
