@@ -39,7 +39,8 @@ def _run_async(coro: Any) -> Any:
     except RuntimeError:
         return asyncio.run(coro)
     raise RuntimeError(
-        "CrewAI sync tools cannot run inside an active event loop; call from a sync worker."\n    )
+        "CrewAI sync tools cannot run inside an active event loop; call from a sync worker."
+    )
 
 
 def _json(value: Any) -> str:
@@ -78,7 +79,8 @@ def _build_research_tools(provider: TravelDataProvider) -> dict[str, list[Any]]:
         from datetime import date
 
         result = _run_async(
-            provider.get_weather(location, date.fromisoformat(start_date), date.fromisoformat(end_date))\n        )
+            provider.get_weather(location, date.fromisoformat(start_date), date.fromisoformat(end_date))
+        )
         return _json(result)
 
     @tool("search_destination_info")
@@ -128,7 +130,8 @@ def _build_llm(settings: Settings) -> Any:
 
 def _make_agent(
     Agent: Any,
-    *,\n    role: str,
+    *,
+    role: str,
     goal: str,
     backstory: str,
     llm: Any,
