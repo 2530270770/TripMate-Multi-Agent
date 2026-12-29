@@ -1,332 +1,317 @@
 # TripMate — Multi-Agent 智能旅行规划系统
 
-> 基于 **LangGraph + LangChain + Pydantic v2 + FastAPI + Streamlit** 的可运行工程：多个专业 Agent 协作收集旅行信息、规划行程、审核方案，并通过轻量级 **Agent Harness** 治理工具调用、上下文、执行预算与异常；支持 Checkpoint/HITL、SQLite 持久化、评估与演示 UI。
+<p align="center">
+  <strong>从自然语言需求到可审核、可恢复的结构化旅行计划</strong>
+</p>
 
-**项目状态：M1–M11 工程能力已完成。** 默认旅行数据 Provider 使用真实开放数据（`TOOL_PROVIDER=live`：OpenStreetMap / Open-Meteo / OSRM / Wikipedia，无需数据 API Key）；LLM 单独配置。测试可使用隔离的 Mock/fixture，但真实运行不应把合成数据当作旅行事实。配置见 [docs/LIVE.md](docs/LIVE.md)。新增可选能力：**MCP 高德地图工具**与**基于 Milvus 的长期用户偏好记忆**（支持 OpenAI 兼容 HTTP embeddings 或 `EMBEDDING_PROVIDER=local` 本地开源模型，无需 Key；[docs/MCP.md](docs/MCP.md)、[docs/MEMORY.md](docs/MEMORY.md)）。已在本机使用**真实 LLM + Live 数据 + 真实高德 MCP + 本地 BGE embedding + 真实 Milvus** 完成端到端验收（见 [docs/PROGRESS.md](docs/PROGRESS.md) M11）。
+TripMate 是一个基于 **LangGraph、LangChain 和 FastAPI** 构建的多智能体旅行规划系统。用户提交目的地、日期、预算和兴趣偏好后，多个专业 Agent 协作完成需求解析、并行信息调研、行程生成与质量审核。系统同时提供工具调用治理、人工确认与恢复、事件流、持久化和长期用户偏好记忆等工程能力。
 
-TripMate 不是只输出攻略文本的聊天机器人，也不是预订/支付平台：它输出经过 Pydantic 校验的结构化 `TravelPlan`，预算与时间冲突由确定性代码计算，数据来源与不确定性显式标注，重规划次数有上限，执行过程可检查。
+项目关注的不只是让 LLM 生成旅行攻略，而是如何把 Agent 应用构建成一个**职责清晰、过程可控、结果可校验、异常可恢复**的后端系统。
+
+> **项目状态**：核心工作流、API/UI、Agent Harness、MCP、高德地图工具、Milvus 长期偏好记忆及真实数据链路均已实现。项目完成过真实 LLM + Live 旅行数据 + 高德 MCP + 本地 BGE Embedding + Milvus 的端到端验证。具体配置与验证记录见文档索引。
 
 ---
 
-## 1. 核心能力
+## 核心能力
 
-| 能力 | 实现位置 | 说明 |
-|---|---|---|
-| 需求解析与完整性检查 | `app/agents/supervisor.py`、`app/services/requirements.py` | LLM/Mock 提取结构化字段；缺失关键信息时请求用户补充，不猜测 |
-| Multi-Agent 编排 | `app/orchestration/` | LangGraph 类型化状态、条件路由、并行调研分支、有限重规划、`interrupt`/resume |
-| Research 工具调用 | `app/tools/`、`app/services/providers.py`、`app/services/live_provider.py` | 景点、餐厅、地点详情、天气、路线、目的地信息；按 Provider ID/城市+名称+地址去重，并为多城市行程主动检索城际路线 |
-| MCP 工具集成（高德地图） | `app/mcp/`、`app/agents/research.py` | 官方 MCP Python SDK；内置高德 MCP Server（`maps_weather` / `maps_geo` / `maps_regeocode` / `maps_input_tips`）或远程 streamable HTTP 端点；通过 LangChain Function Calling 决策调用，结果回写并归一化为 `WeatherInfo` / `Place`；Research 分支白名单与 Harness 参数校验/超时/重试/轨迹 |
-| Planner 结构化规划 | `app/agents/planner.py`、`app/services/planning.py` | 输出 `PlanDraft`（引用 research 的 place_id），代码组装 `TravelPlan` 并计算费用与来源 |
-| 长期偏好记忆（Milvus） | `app/memory/`、`app/orchestration/nodes.py`、`frontend/app.py` | 确定性偏好提取 → 真实 embeddings（OpenAI 兼容接口或本地开源 fastembed 模型）→ Milvus 按 `user_id` 向量检索；跨会话召回后注入 Planner 上下文；完成后 upsert 更新；失败显式告警、不阻塞规划 |
-| Reviewer 双层审核 | `app/agents/reviewer.py`、`app/services/validation.py` | 确定性规则校验 + 语义 LLM 审核，合并为结构化 `ReviewResult` |
-| 有界重规划 | `app/orchestration/routing.py`、`app/orchestration/nodes.py` | 默认最多 2 次（可配置）；达到上限后返回最佳计划并保留未解决问题 |
-| Agent Harness | `app/harness/` | `AgentExecutor`/`ExecutionLoop`、工具注册/执行、上下文管理、预算、Middleware、执行记录 |
-| Reliability / HITL | `app/storage/checkpoint.py`、`app/orchestration/runner.py` | 内存/SQLite Checkpointer；缺失信息澄清中断、计划确认、用户修改校验与约束保留 |
-| API + 持久化 | `app/api/`、`app/storage/repository.py`、`app/main.py` | FastAPI；SQLite 保存 trip、计划版本、事件、用户标识与召回/写入记忆摘要；SSE 事件回放/跟随；记忆查看与系统诊断端点 |
-| 演示 UI | `frontend/app.py` | Streamlit：提交需求、用户 ID、行程/费用/审核/来源/轨迹、长期偏好召回展示、澄清/确认、修改重规划 |
-| 评估 | `eval/` | 10 个 Mock 用例的数据集、确定性指标、JSON/Markdown 报告 |
-| 容器化 | `Dockerfile`、`docker-compose.yml` | API + UI 一键启动，SQLite 数据卷持久化 |
+| 模块 | 实现能力 |
+| --- | --- |
+| 多智能体协作 | Supervisor、Research、Planner、Reviewer 分工协作 |
+| 工作流编排 | LangGraph StateGraph、并行调研、条件路由、有界重规划 |
+| 工具治理 | 自定义 Agent Harness，统一工具注册、权限、参数校验、超时、重试和预算 |
+| MCP 集成 | 通过 MCP 接入高德地图工具，支持 stdio 与 Streamable HTTP |
+| 结果审核 | 确定性规则校验 + LLM 语义审核 |
+| 人机协作 | 缺失信息澄清、计划确认、用户反馈与中断恢复 |
+| 长期记忆 | Embedding + Milvus，按 user_id 召回和更新用户偏好 |
+| 后端服务 | FastAPI、SQLite、SSE 事件回放与跟随 |
+| 可视化与评估 | Streamlit 演示界面、离线测试与 Mock 评估 |
 
-## 2. 架构
+## 系统架构
 
-```mermaid
+~~~mermaid
 flowchart TB
-    U[CLI / FastAPI / Streamlit] --> G[LangGraph Orchestration]
+    U[用户 / CLI / Streamlit] --> API[FastAPI]
+    API --> TS[TripService]
+    TS --> G[LangGraph Workflow]
+
     G --> SUP[Supervisor]
     G --> RES[Research Agent]
     G --> PLAN[Planner Agent]
     G --> REV[Reviewer Agent]
-    RES --> H[Agent Harness]
+
+    SUP --> H[Agent Harness]
+    RES --> H
     PLAN --> H
     REV --> H
-    SUP --> H
-    H --> T[ToolRegistry / ToolExecutor]
-    T --> SVC[TravelDataProvider adapter / deterministic services]
-    T --> MCP[Amap MCP Server<br/>via MCP protocol]
-    G --> MEM[UserMemoryService]
-    MEM --> VS[(Milvus)]
-    G --> CP[LangGraph Checkpointer<br/>memory or SQLite]
-    API[FastAPI] --> SVC2[TripService]
-    SVC2 --> REPO[SQLite Repository<br/>trips / versions / events]
-    SVC2 --> G
-    SVC2 --> BUS[EventBus → SSE]
-```
 
-关键边界：
-- **LangGraph** 负责跨 Agent 工作流：状态、节点、边、条件路由、并行分支、Checkpoint、interrupt/resume；没有自研图调度或 Checkpoint 引擎。
-- **Agent Harness** 负责单个 Agent 的执行治理：工具注册/权限/参数校验/超时/重试、执行循环、上下文、预算、Middleware 与记录。
-- **Agents** 只做各自职责内的输入输出，不直接访问数据库或 Provider SDK。
-- **Services** 实现确定性业务逻辑（预算、校验、组装、需求合并）与 Provider 适配器；**LLM 不负责算术与约束判定**。
-- **MCP** 是工具层的一种适配器：发现出的 Amap 工具注册进同一个 Harness，参数/权限/超时/重试/轨迹完全复用；高德 Key 只来自环境变量。
-- **长期记忆** 是可选服务：确定性提取偏好、embedding、Milvus 存储；只把召回结果作为 Planner 的低优先级上下文，当前约束优先；不可用时产生显式 warning。
-- **Storage** 分离应用计划存储（SQLite Repository）与工作流 Checkpoint 存储（LangGraph Checkpointer）。
+    H --> TR[Tool Registry / Executor]
+    TR --> TP[Travel Data Provider]
+    TR --> MCP[Amap MCP Server]
 
-详细说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/HARNESS.md](docs/HARNESS.md)、[docs/RELIABILITY.md](docs/RELIABILITY.md)。
+    G --> MEM[User Memory Service]
+    MEM --> EMB[Embedding Model]
+    MEM --> MIL[(Milvus)]
 
-### 工作流
+    G --> CP[LangGraph Checkpointer]
+    TS --> DB[(SQLite Repository)]
+    TS --> SSE[SSE / EventBus]
+~~~
 
-```text
-START → parse_requirements → (clarify/interrupt | finalize_with_warnings | research_start)
-research_start → {research_attractions, research_restaurants, research_context} 并行
-              → merge_research → plan → deterministic_validate → semantic_review
-semantic_review → finalize | (需要确认时) confirm_plan/interrupt | revision_feedback → plan (有界) | finalize_with_warnings
-clarify / confirm_plan 通过 LangGraph interrupt 暂停，Command(resume=...) 以稳定 thread_id 恢复
-```
+### 核心组件职责
 
-需求通过后，若提供 `user_id` 且启用长期记忆，工作流会先按用户召回长期偏好并注入 Planner；完成
-`finalize` / `finalize_with_warnings` 时再写回偏好（失败只产生警告，不阻塞规划）。MCP 工具在
-Research 分支中按白名单可用，Planner / Reviewer / Supervisor 不能调用。
+- **LangGraph：负责工作流编排。** 管理共享状态、节点与条件边，组织并行 Research 分支，并通过 Checkpointer 和 interrupt/resume 支持中断与恢复。
+- **Agents：负责专业任务。** Supervisor 解析需求，Research 收集旅行信息，Planner 生成结构化计划，Reviewer 对计划进行审核。
+- **Agent Harness：负责单个 Agent 的执行治理。** 通过 ToolRegistry、ToolExecutor、ExecutionLoop、ContextManager 和 BudgetManager 管理工具权限、参数、超时、重试、上下文及执行预算。
+- **Services：负责确定性业务逻辑。** 计算费用、检查时间冲突、校验预算和组装最终计划，不把算术与硬约束判断交给 LLM。
+- **Storage：负责不同类型的数据持久化。** SQLite Repository 保存 Trip、计划版本和事件；LangGraph Checkpointer 保存可恢复的工作流状态；Milvus 保存长期用户偏好向量。
 
-## 3. 快速开始
+## 核心工作流程
 
-要求：Python 3.11+（仓库 `.python-version` 为 3.12）与 [uv](https://docs.astral.sh/uv/)。真实旅行数据使用公开服务，无需数据 API Key；如需模型驱动规划，需配置支持 tool calling 的 LLM。
+~~~mermaid
+flowchart TD
+    A[用户提交旅行需求] --> B[Supervisor 解析需求]
+    B --> C{关键信息完整?}
+    C -->|否| D[interrupt 等待用户补充]
+    D --> B
+    C -->|是| E[Research 并行调研]
+    E --> E1[景点调研]
+    E --> E2[餐饮调研]
+    E --> E3[天气 / 目的地 / 路线调研]
+    E1 --> F[合并调研结果]
+    E2 --> F
+    E3 --> F
+    F --> G[Planner 生成结构化计划]
+    G --> H[确定性规则校验]
+    H --> I[Reviewer 语义审核]
+    I --> J{审核结果}
+    J -->|通过| K{是否需要人工确认?}
+    K -->|是| L[interrupt 等待确认]
+    L -->|批准| M[保存并返回计划]
+    L -->|拒绝 / 修改| N[反馈后重新规划]
+    K -->|否| M
+    J -->|未通过且未超限| N
+    N --> G
+    J -->|达到重规划上限| O[返回最佳方案及未解决问题]
+~~~
 
-```bash
+1. **需求解析**：Supervisor 将自然语言转换为结构化请求，并由确定性逻辑检查必填信息；缺少关键信息时暂停工作流，等待用户补充。
+2. **并行调研**：Research 拆分为景点、餐饮和目的地上下文三个分支，并行调用工具获取信息，合并后形成统一调研结果。
+3. **计划生成**：Planner 根据需求和调研证据生成结构化 PlanDraft，业务服务进一步组装 TravelPlan，计算费用并关联数据来源。
+4. **双层审核**：先执行预算、日期、时间冲突、目的地覆盖等确定性校验，再由 Reviewer 进行语义审核。
+5. **有限重规划**：审核不通过时，将问题反馈给 Planner；达到重规划上限后返回当前最佳方案，并明确保留未解决问题。
+6. **人工确认**：根据配置，审核通过后可进入人工确认环节；用户批准、拒绝或补充反馈后，工作流通过 Checkpoint 恢复执行。
+
+## 技术亮点
+
+### 1. LangGraph 多 Agent 编排与状态管理
+
+使用 StateGraph 定义工作流，TravelState 保存需求、调研结果、计划、审核结果、执行轨迹和用户记忆等信息。
+
+- 三个 Research 分支通过图中的并行节点执行，完成后统一合并。
+- 通过条件边控制澄清、审核、重规划和最终收尾。
+- 使用 interrupt() 暂停等待用户输入，通过 Command(resume=...) 恢复。
+- 使用稳定的 thread_id 关联工作流状态；配置 SQLite Checkpointer 后，支持进程重启后的中断恢复。
+
+### 2. Agent Harness：统一管理 Agent 执行过程
+
+不让每个 Agent 各自实现一套工具调用逻辑，而是抽象出统一执行层：
+
+| 组件 | 职责 |
+| --- | --- |
+| ToolRegistry | 工具注册、Schema 管理、Agent 级调用白名单 |
+| ToolExecutor | 参数校验、权限检查、超时、重试与结果归一化 |
+| ExecutionLoop | 管理模型调用、工具调用循环和结构化输出 |
+| ContextManager | 管理上下文分区与长度预算，优先保留原始约束 |
+| BudgetManager | 限制执行步数、工具调用数、任务时长及可用 Token 预算 |
+| Middleware | 记录执行轨迹并对敏感信息进行脱敏 |
+
+MCP 发现的工具也会注册到同一套工具治理体系中，复用权限、参数校验、超时、重试和执行记录能力。
+
+### 3. MCP 高德地图工具集成
+
+通过 MCP Python SDK 连接高德地图 MCP Server，支持内置 stdio Server 和远程 Streamable HTTP 端点。
+
+- 启动时发现 MCP Server 暴露的工具，并将工具 Schema 转换为可校验的参数模型。
+- 将发现的工具注册到 Agent Harness，由 Research Agent 在授权范围内调用。
+- 将天气、地点等结果归一化为系统内部的数据模型。
+- MCP 工具调用保留执行记录，并对密钥等敏感信息进行日志脱敏。
+
+### 4. 确定性校验与语义审核相结合
+
+Reviewer 采用两层审核机制：
+
+- **确定性校验**：由代码检查预算上限、时间重叠、日期范围、目的地覆盖、地点归属和必填字段等硬约束。
+- **语义审核**：由 LLM 检查行程安排是否合理，以及是否满足用户的兴趣和特殊要求。
+
+两类结果合并为结构化 ReviewResult，由代码根据错误级问题决定审核状态。语义审核异常或未完成时，不会被默认当作审核通过。
+
+### 5. Milvus 长期用户偏好记忆
+
+通过 UserMemoryService 实现跨行程的用户偏好记忆：
+
+1. 从用户明确提供的请求和反馈中确定性提取偏好。
+2. 使用 Embedding 模型将偏好文本向量化。
+3. 将向量与用户、偏好类别等元数据写入 Milvus。
+4. 新行程开始时按 user_id 过滤并进行向量相似度检索。
+5. 将召回偏好作为低优先级上下文注入 Planner，不覆盖当前请求中的明确约束。
+6. 行程完成后通过稳定 ID upsert 更新偏好。
+
+Embedding 支持 OpenAI 兼容接口和本地 FastEmbed 模型。记忆服务不可用时会显式产生 warning，不阻塞主要规划流程。
+
+### 6. API、持久化与 SSE
+
+- FastAPI 提供行程创建、恢复、修改、查询、记忆查询和系统诊断等接口。
+- SQLite Repository 保存行程状态、计划版本和事件记录。
+- SSE 支持事件实时跟随和历史回放，并通过 Last-Event-ID / after_id 恢复消费位置。
+- Streamlit 通过 HTTP 调用 API，不直接访问数据库，展示计划、审核结果、数据来源和执行轨迹。
+
+## 技术栈
+
+| 类别 | 技术 |
+| --- | --- |
+| 语言与数据校验 | Python 3.11+、Pydantic v2 |
+| Agent 与工作流 | LangChain、LangGraph |
+| Agent 工具治理 | Agent Harness、LangChain Tools |
+| 工具协议 | MCP Python SDK |
+| 地图与旅行数据 | 高德 MCP、OpenStreetMap、Open-Meteo、OSRM、Wikipedia |
+| 向量记忆 | Milvus、FastEmbed / OpenAI 兼容 Embeddings |
+| 后端服务 | FastAPI、Uvicorn |
+| 持久化与事件 | SQLite、aiosqlite、SSE |
+| 演示界面 | Streamlit |
+| 测试 | pytest、pytest-asyncio |
+| 工程化 | uv、Docker Compose、GitHub Actions |
+
+## 快速开始
+
+### 环境要求
+
+- Python 3.11+（仓库默认使用 Python 3.12）
+- [uv](https://docs.astral.sh/uv/)
+- 如需容器化运行：Docker 与 Docker Compose
+
+### 安装与运行
+
+~~~bash
+git clone https://github.com/2530270770/TripMate-Multi-Agent.git
+cd TripMate-Multi-Agent
+
 uv sync
-uv run pytest                       # 完整离线测试套件
-uv run python -m app.cli demo       # 内置的大阪+京都 5 天示例
-```
 
-自然语言请求（默认真实联网检索；日本行程请使用 JPY 预算）：
+# 运行离线测试
+uv run pytest
 
-```bash
-uv run python -m app.cli plan "2026-12-28 到 2026-12-30 去大阪和京都旅行，2人，人均预算80000日元，喜欢动漫、美食、自然和历史，行程轻松一点，要求：不要安排太满"
-```
+# CLI 示例
+uv run python -m app.cli demo
+~~~
 
-交互式澄清 / 确认：
+### 配置真实 LLM
 
-```bash
-uv run python -m app.cli plan --interactive "计划去大阪旅行5天，2人，人均预算80000日元，喜欢美食"
-uv run python -m app.cli demo --confirm --interactive
-```
+默认 LLM Provider 为 Mock，便于离线运行和测试。若要使用真实模型，在项目根目录创建 .env，配置支持 Tool Calling 的 OpenAI 兼容模型：
 
-### Web 演示（API + Streamlit）
+~~~dotenv
+LLM_PROVIDER=openai
+LLM_MODEL=你的模型名称
+LLM_API_BASE=你的接口地址
+LLM_API_KEY=你的密钥
 
-```bash
-# 终端 A
+# 默认使用真实开放旅行数据
+TOOL_PROVIDER=live
+~~~
+
+真实旅行数据默认通过公开数据服务获取，不需要单独的数据 API Key。数据覆盖、时效和限制见 [真实数据模式说明](docs/LIVE.md)。
+
+### 启动 Web 服务
+
+~~~bash
+# 终端一：启动 API
 uv run uvicorn app.main:app --reload
-# 终端 B
-uv run streamlit run frontend/app.py
-```
 
-- API：<http://127.0.0.1:8000>；OpenAPI 文档：<http://127.0.0.1:8000/docs>；健康检查：`/health`。
-- UI：<http://localhost:8501>（可通过 `TRIPMATE_API_URL` 或侧边栏修改 API 地址）。
-- 页面支持：填写需求与可选用户 ID、澄清补充、确认/拒绝并反馈、每日行程、费用明细与剩余预算、审核问题/警告、来源表、长期偏好召回展示、Agent/工具执行轨迹、SSE 事件回放、版本查看、修改需求并重新规划。
+# 终端二：启动 Streamlit
+uv run streamlit run frontend/app.py
+~~~
+
+- Streamlit：<http://localhost:8501>
+- FastAPI：<http://127.0.0.1:8000>
+- OpenAPI：<http://127.0.0.1:8000/docs>
 
 ### Docker Compose
 
-```bash
+~~~bash
 docker compose up --build
-```
+~~~
 
-- API：<http://localhost:8000>，UI：<http://localhost:8501>；默认 Live 旅行数据 Provider + SQLite Checkpoint，数据保存在命名卷 `tripmate_data`。Compose 会把项目根目录 `.env` 中的 `LLM_*`、`TOOL_PROVIDER`、真实模式超时/重试等变量传入容器，因此默认会联网请求真实旅行数据服务。
-- 已在本机验证：`docker build -t tripmate:test .`、容器内 `/health` 与 `POST /api/trips`、`docker compose config -q`。
+如需启用 Milvus 长期记忆，可叠加 Milvus Compose 配置，并按 [记忆模块文档](docs/MEMORY.md) 配置 Embedding：
 
-长期偏好记忆需要 Milvus 与 embedding（OpenAI 兼容接口或本地开源模型），使用可选覆盖文件启动：
-
-```bash
+~~~bash
 docker compose -f docker-compose.yml -f docker-compose.milvus.yml up -d --build
-```
+~~~
 
-然后在 `.env` 设置 `MEMORY_BACKEND=milvus`，并选择 `EMBEDDING_PROVIDER=local`（本地开源模型，无需 Key）或 `EMBEDDING_PROVIDER=openai`（HTTP 接口 + Key），见 [docs/MEMORY.md](docs/MEMORY.md)。
+## 测试与评估
 
-更多演示步骤与预期结果见 [docs/DEMO.md](docs/DEMO.md)；完整环境与命令见 [docs/SETUP.md](docs/SETUP.md)。真实数据源验收命令见 [docs/LIVE.md](docs/LIVE.md)。
+运行离线测试：
 
-### 真实数据模式（默认启用）
-
-在 `.env` 中设置真实 LLM（`LLM_PROVIDER=openai`、`LLM_MODEL`、`LLM_API_BASE`、`LLM_API_KEY`）并设置：
-
-```dotenv
-TOOL_PROVIDER=live
-TOOL_TIMEOUT_SECONDS=45
-TOOL_MAX_RETRIES=2
-TOOL_RETRY_BACKOFF_SECONDS=1.0
-MAX_TASK_DURATION_SECONDS=360
-```
-
-旅行数据默认走真实网络服务；请勿在真实出行规划中切换到 Mock Provider。真实模式需要网络，数据源、TTL 缓存策略与限制见 [docs/LIVE.md](docs/LIVE.md)。
-
-### 高德 MCP 与长期偏好记忆（可选）
-
-**MCP 高德工具**（需要高德 Web 服务 Key）：
-
-```dotenv
-AMAP_MCP_ENABLED=true
-AMAP_MCP_TRANSPORT=stdio
-AMAP_API_KEY=你的高德Key
-```
-
-启动后 Research 分支可经 MCP 调用 `maps_weather` / `maps_geo` / `maps_regeocode` / `maps_input_tips`；
-也可用 `AMAP_MCP_TRANSPORT=streamable_http` 连接 `https://mcp.amap.com/mcp`。详见 [docs/MCP.md](docs/MCP.md)。
-
-**长期偏好记忆**（需要 Milvus；embedding 可用本地开源模型，无需 Key）：
-
-```dotenv
-MEMORY_BACKEND=milvus
-MILVUS_URI=http://localhost:19530
-EMBEDDING_PROVIDER=local
-EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
-EMBEDDING_CACHE_DIR=data/fastembed_cache
-```
-
-也可以改用 `EMBEDDING_PROVIDER=openai` 配合 `EMBEDDING_MODEL` / `EMBEDDING_API_BASE` / `EMBEDDING_API_KEY`。
-
-同一 `user_id` 的下一次规划会召回并注入长期偏好；API 请求体、Streamlit 表单与 CLI `--user-id` 都可提供
-`user_id`。保存的偏好可通过 `GET /api/memories?user_id=...` 查看；`GET /api/system/status` 返回 MCP/记忆
-启用状态与安全诊断。详见 [docs/MEMORY.md](docs/MEMORY.md)。
-
-## 4. 数据来源、Mock、真实模式与不确定性
-
-- 每个 `Place` / `WeatherInfo` / `DestinationInfo` / `RouteEstimate` 都带 `source_name`、`retrieved_at`、`data_origin`（`provider` / `mock` / `model_estimate` / `unknown`）；未知字段保持 `None`。
-- **Mock**（仅测试与离线评估使用）：景点/餐厅/天气/路线/目的地资料均为合成演示数据（`data_origin=mock`），**不是**实时或已核验信息。
-- **Live**（默认 `TOOL_PROVIDER=live`）：真实公开数据源——OpenStreetMap Nominatim/Overpass（地点）、Open-Meteo（天气）、OSRM 兼容服务（步行/驾车路线）、Wikipedia（目的地简介）。每个结果保留真实 `source_name`、`source_url`、`retrieved_at`，`data_origin=provider`。开放数据是众包数据，仍需以官方渠道为准；来源署名见 [docs/LIVE.md](docs/LIVE.md)。
-- **模型估算**：Mock 模式使用固定每段每人 CNY 交通票价（`model_estimate`）；真实模式不再使用该固定票价表，本地交通费用不估算，仅保留交通方式/时长。两种模式都不做静默汇率换算；费用币种不一致会被确定性校验拒绝。
-- 计划警告、来源表与 UI 明确提示 Mock/估算/开放数据；真实模式没有价格的地点按未知处理并给出警告，不编造价格、评分、开放时间或来源 URL。
-- 没有真实支付、预订、酒店/机票库存。
-
-### 真实模式的已知数据限制
-
-- OSM 通常不提供价格、评分与统一游玩时长；预算功能只在数据确实提供价格时有意义。OSM 的 `charge`/`fee` 仅在带明确币种或免费标记时使用。
-- 真实模式不做汇率换算：日本行程请用 `JPY`；使用 `CNY` 预算时，已知以 JPY 计价的景点会触发币种不一致错误。
-- 天气仅覆盖 Open-Meteo 可用窗口（未来约 16 天、最近约 7 天预报；更早走历史归档）；更远未来不编造天气。
-- `transit` 真实路由暂不可用；仅支持 `walking`、`driving` 距离/时长，且不含票价。
-- 公开服务可能限流、超时或部分失败；系统会重试、使用备用 Overpass 实例并降级为警告，但真实模式天然不如 Mock 确定。
-- 没有真实支付、预订、酒店/机票库存；不编造开放时间、价格、评分或来源 URL。
-
-## 5. 确定性校验与重规划
-
-确定性服务（`app/services/`）在 LLM 之外独立计算并可单测：
-- 费用：每项活动费用 = 单价 × 出行人数；分类/每日/总额重算；预算口径 `per_person` 时预算上限 = 单人预算 × 人数；剩余预算；币种一致性。
-- 时间与路线：结束时间必须晚于开始时间、同一日不重叠、为旅行间隔预留时间、日期在行程范围内、旅行时长异常提示。
-- 节奏与数据质量：每日主要活动/总活动数与 `travel_pace` 比较、开放时间证据（缺失时只给未知/警告）、重复景点、未知价格、必填字段、空日程/零活动计划等。
-- 目的地一致性：Planner 草稿必须覆盖所有请求城市，地点只能安排在其实际所属城市；最终审核再次检查目的地覆盖、地点城市、同日重复地点和 `source_refs`。多城市计划会检查城际路线证据，缺少路线/时间/同币种费用时明确提示未核实、未计入预算。
-- 审核汇总：确定性 `ReviewResult` + 语义 `ReviewResult`；`passed` 由 error 级问题自动推导，失败不会被伪装通过。
-
-重规划默认最多 2 次（`MAX_REPLANNING_ATTEMPTS`）：未通过 → 收集问题/反馈 → `revision_feedback` → Planner 重新生成 → 重新校验与审核；仍失败且达到上限 → `finalize_with_warnings`：返回最佳计划、`review_status=unresolved_issues`、完整问题列表与警告。
-
-## 6. 测试
-
-```bash
+~~~bash
+uv run python -m compileall -q app eval tests
 uv run pytest
-```
+~~~
 
-最近一次本地回归记录（2026-12-26）：**199 passed**（全部离线；Mock LLM/Provider、live Provider 的 HTTP Mock、MCP 测试用本地 stdio fake server、Milvus 用 fake client；真实 Milvus 另做手动集成验证）。覆盖：
-- 单元：Pydantic 校验、预算/校验规则、解析器、Provider 归一化与 Mock 来源、规划组装、工具注册/权限/参数/超时/重试/预算、ContextManager 约束保留、ExecutionLoop 限制（步数/工具调用/时长/Token/结构化修复）、候选校验器、路由、用户编辑约束保留、前端解析函数。
-- MCP：高德响应归一化与错误映射、MCP Server 工具契约、MCP schema→Pydantic 参数模型、stdio 协议往返、工具白名单/非法参数、Research 分支经 Harness 调用并合并 `WeatherInfo`/`Place`、运行时诊断。
-- 长期记忆：偏好提取与稳定 ID、embedding 请求/错误、本地 fastembed embedding（惰性加载/校验/错误映射）、Milvus schema/upsert/按用户过滤检索/维度冲突、跨会话召回注入 Planner、失败显式降级、API/持久化/旧 schema 迁移。
-- 日志安全：敏感查询参数（如高德 `key=`）与已知密钥值的日志脱敏。
-- 集成：单 Agent 端到端、并行研究部分失败、LangGraph 成功/澄清/评审失败重规划/重规划上限/事件序列、确认/拒绝/连续拒绝、SQLite Checkpoint 跨重启恢复、API 全端点与错误格式、SSE 回放与 `after_id`、持久化与重启检索、eval runner。
-- E2E：完整请求 → 校验 → 持久化 → 检索；评审反馈触发重规划；重规划上限带未解决问题收尾。
-- UI：Streamlit AppTest 渲染、表单提交与计划展示（Mock API）；纯函数测试。
+测试覆盖模型与业务规则、工具权限和执行限制、并行调研、LangGraph 工作流、澄清与恢复、审核和重规划、MCP 协议交互、Milvus 存储适配、API、SSE、SQLite 持久化及 Streamlit 页面。
 
-详细分阶段验证记录：[docs/PROGRESS.md](docs/PROGRESS.md)。
+项目另提供 Mock 评估数据集与运行器：
 
-## 7. 评估
-
-```bash
+~~~bash
 uv run python -m eval.runner
-```
+~~~
 
-10 个 Mock 用例覆盖单城市、多城市、紧预算重规划、缺失字段澄清/恢复、高密度行程、冲突约束重试上限、Provider 超时降级、评审缺陷重规划、持续缺陷重试上限、用户修改。指标全部由代码计算，结果写入 [eval/reports/results.json](eval/reports/results.json) 与 [eval/reports/summary.md](eval/reports/summary.md)。
+评估指标由代码计算，包括任务完成率、约束满足率、预算违规率、日程冲突率、工具成功率和重规划成功率。**Mock 评估用于验证流程与工程行为，不代表真实旅行信息准确率或真实 LLM 的语义质量。**
 
-最近一次 Mock 模式结果（延迟为机器相关观测值）：
+## 项目结构
 
-| 指标 | 值 |
-|---|---|
-| Task Completion Rate | 1.0000 |
-| Constraint Satisfaction Rate | 0.8000 |
-| Budget Violation Rate | 0.1000 |
-| Schedule Conflict Rate | 0.1000 |
-| Tool Success Rate | 0.9792 |
-| Replanning Success Rate | 0.5000 |
-| Average Execution Steps | 9.4 |
-| Average Latency | 45.0 ms |
-
-**注意**：评估运行在确定性 Mock 模式，用于验证工程行为与故障处理，不代表真实世界事实准确率或真实 LLM 质量；完整解释与限制见 [docs/EVALUATION.md](docs/EVALUATION.md)。
-
-## 8. 配置
-
-复制 `.env.example` 为 `.env` 后修改。默认旅行数据源为 Live，需要网络；主要环境变量：
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `LLM_PROVIDER` | `mock` | `mock` 或 `openai`（OpenAI 兼容 API） |
-| `LLM_MODEL` / `LLM_API_BASE` / `LLM_API_KEY` | 空 | `openai` 模式需要 model 与 key；密钥只通过环境变量提供 |
-| `TOOL_PROVIDER` | `live` | `live`（真实开放数据源）；Mock 仅用于隔离测试/离线评估 |
-| `LIVE_USER_AGENT` / `LIVE_HTTP_TIMEOUT_SECONDS` | 见 LIVE.md / `25` | 真实模式请求公开服务的 User-Agent 与 HTTP 超时 |
-| `AMAP_MCP_ENABLED` / `AMAP_MCP_TRANSPORT` / `AMAP_API_KEY` | `false` / `stdio` / 空 | 可选高德 MCP 工具；支持内置 stdio 服务器或远程 `streamable_http`，详见 MCP.md |
-| `AMAP_MCP_URL` / `AMAP_MCP_TOOLS` / `AMAP_MCP_TIMEOUT_SECONDS` | 官方端点 / 四个工具 / `20` | 远程 MCP 端点、启用的工具子集、MCP 调用超时 |
-| `MEMORY_BACKEND` / `MILVUS_URI` / `MILVUS_COLLECTION` | `disabled` / `http://localhost:19530` / `tripmate_user_memories` | 长期偏好记忆后端与 Milvus 集合；`disabled` 时不召回/写入 |
-| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` | `openai` / 空 | `openai`（HTTP 兼容接口）或 `local`（fastembed 本地开源模型，无需 Key）；启用 Milvus 时必须提供 model |
-| `EMBEDDING_API_BASE` / `EMBEDDING_API_KEY` | 回退 LLM base / 回退 LLM key | `openai` provider 的接口前缀与密钥 |
-| `EMBEDDING_CACHE_DIR` | `data/fastembed_cache` | `local` provider 的模型下载/缓存目录 |
-| `MEMORY_TOP_K` / `MEMORY_MIN_SCORE` | `5` / `0.35` | 每次召回条数与 COSINE 相似度阈值 |
-| `MAX_AGENT_STEPS` | `6` | 单个 Agent 执行最大步数 |
-| `MAX_TOOL_CALLS` | `12` | 单次 Agent 任务最大工具调用数 |
-| `MAX_TASK_DURATION_SECONDS` | `360` | 单次 Agent 任务最大时长（模型调用超时按任务时长计） |
-| `MAX_REPLANNING_ATTEMPTS` | `2` | 工作流重规划上限 |
-| `TOOL_TIMEOUT_SECONDS` / `TOOL_MAX_RETRIES` | `45` / `2` | 工具超时与可重试暂时性错误的最大重试次数 |
-| `MAX_CONTEXT_CHARS` | `60000` | ContextManager 字符预算（原始约束永不裁剪） |
-| `DATABASE_PATH` | `data/tripmate.db` | SQLite 计划/版本/事件存储 |
-| `CHECKPOINT_BACKEND` | `memory` | `memory` 或 `sqlite`（工作流中断跨重启恢复） |
-| `CHECKPOINT_PATH` | `data/checkpoints.sqlite` | SQLite Checkpoint 文件 |
-| `REQUIRE_CONFIRMATION` | `false` | 审核通过后是否必须人工确认 |
-| `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` | `false` / 空 / `tripmate` | 可选 LangSmith 追踪（默认关闭） |
-
-## 9. 项目结构
-
-```text
+~~~text
 app/
-  main.py              # FastAPI 入口与 lifespan（仓储、Checkpointer、图、服务）
-  api/                 # 路由、请求/响应 schema、统一错误处理
-  core/                # 配置、异常、日志与脱敏
-  models/              # Pydantic v2 契约（TravelRequest/Place/TravelPlan/ReviewResult/执行记录...）
-  llm/                 # LLM Factory、Mock LLM、解析器、提示词、任务通道协议
-  agents/              # Supervisor / Research / Planner / Reviewer / 单 Agent MVP 流程
-  orchestration/       # LangGraph state、nodes、routing、graph、runner、dependencies
-  harness/             # AgentExecutor、ExecutionLoop、ToolRegistry、ToolExecutor、ContextManager、BudgetManager、Middleware
-  tools/               # 研究工具注册（经 ToolExecutor 执行）
-  mcp/                 # MCP 客户端/运行时、内置高德 MCP Server、工具注册与结果归一化
-  memory/              # 用户偏好提取、embedding、Milvus 存储、记忆服务与启动装配
-  services/            # 确定性预算/校验/规划/需求、Mock/Live Provider 适配器、TripService
-  storage/             # SQLite 仓储（trip/版本/事件/记忆摘要，含旧库列迁移）、LangGraph Checkpointer 工厂
-  observability/       # EventBus 与事件 sink
-frontend/              # Streamlit UI 与 HTTP 客户端
-eval/                  # 数据集、指标、运行器、报告
-tests/                 # unit / integration / e2e
-docs/                  # 架构、API、Harness、可靠性、评估、演示与进度
-```
+  agents/          # Supervisor / Research / Planner / Reviewer
+  orchestration/   # LangGraph State、Nodes、Routing、Graph、Runner
+  harness/         # AgentExecutor、ToolExecutor、ContextManager、BudgetManager
+  tools/           # 旅行调研工具
+  mcp/             # MCP 客户端、运行时及高德工具适配
+  memory/          # 用户偏好提取、Embedding、Milvus 存储
+  services/        # 规划、预算、校验、Provider、TripService
+  models/          # Pydantic 数据契约
+  api/             # FastAPI 路由与 Schema
+  storage/         # SQLite Repository、Checkpointer 工厂
+  observability/   # EventBus 与事件记录
+  llm/             # LLM Factory、模型调用与结构化输出
+frontend/          # Streamlit UI
+eval/              # 评估数据集、指标与运行器
+tests/             # 单元、集成与端到端测试
+docs/              # 架构、配置、演示与模块文档
+~~~
 
-## 10. 文档索引
+## 已知限制
 
-- [架构说明](docs/ARCHITECTURE.md)
-- [环境与运行（CLI / API / UI / Docker）](docs/SETUP.md)
-- [API 接口与错误格式](docs/API.md)
-- [MCP 工具集成（高德地图）](docs/MCP.md)
-- [长期用户偏好记忆（Milvus）](docs/MEMORY.md)
-- [Agent Harness 说明](docs/HARNESS.md)
-- [可靠性与 Human-in-the-loop](docs/RELIABILITY.md)
-- [评估说明与结果](docs/EVALUATION.md)
-- [演示指南](docs/DEMO.md)
-- [真实模式（Live LLM + 真实开放数据）](docs/LIVE.md)
-- [里程碑进度与验证记录](docs/PROGRESS.md)
-- [开发规格](docs/DEVELOPMENT_SPEC.md)
+- 旅行数据依赖开放数据服务，可能存在覆盖不全、限流、延迟，以及价格、评分、开放时间等字段缺失。
+- 真实模式不提供酒店/机票库存、预订和支付；不做跨币种汇率换算。
+- 真实 LLM、MCP 与 Embedding 的语义质量不在离线 Mock 测试中自动评估。
+- 当前 EventBus 面向单进程运行，多实例部署下的跨进程事件广播不在项目范围内。
+- 长期记忆按 user_id 隔离，但当前项目没有完整用户认证体系；生产部署需要将用户标识绑定到认证身份。
 
-## 11. 已知限制
+## 文档索引
 
-- 真实数据源为公开众包/开放服务（OSM、Open-Meteo、OSRM、Wikipedia），存在覆盖不全、价格/评分/时长缺失、限流与延迟；不提供 SLA。详见 [docs/LIVE.md](docs/LIVE.md)。
-- 真实模式不做汇率换算、本地交通费用估算和 `transit` 路线；预算/费用只能基于数据中已知的价格。
-- 默认 LLM Provider 仍为 Mock（仅用于本地流程演示，不提供真实语言理解质量）；真实 LLM（OpenAI 兼容）质量未经自动评估，需自行配置端点与密钥；真实模式需要支持 tool calling 的模型。
-- `POST /api/trips`、`PATCH`、`resume` 为同步执行到完成/暂停，无后台任务队列；SSE 对已有 trip 主要用于事件回放，`follow=true` 可跟踪并发运行。
-- EventBus 与 SQLite 仓储面向单进程演示；多实例部署、跨进程事件与并发写扩展不在当前范围。
-- 仅存储已完成的最终计划版本；待确认或被拒绝的中间计划不写入版本历史（保留在接口响应/工作流线程中）。
-- Token 预算仅在 Provider 返回可靠 usage 时生效（Mock 不提供 usage，不伪造）。
-- UI 修改表单暴露预算、人数、节奏与反馈；其它字段修改可通过 API `updates`/`request` 提交。不包含地图可视化。
-- 评估在 Mock 模式下运行；确定性指标不等于真实业务准确性。语义质量未实现 LLM-as-a-Judge 自动评分。
-- 不实现真实预订/支付、酒店/机票库存、跨币种汇率换算；单次行程上限 30 天。
-- 高德 MCP 需要 `AMAP_API_KEY` 且受高德覆盖范围/配额约束；官方托管端点是否提供输入提示等工具以实际发现结果为准，缺失工具会在 `/api/system/status` 中提示。默认内置 stdio 服务器覆盖四个工具。
-- 长期记忆默认关闭，需要 Milvus 与真实 embedding（可选择本地开源模型 `EMBEDDING_PROVIDER=local`，无需 Key）；单用户集合按 `user_id` 过滤（无用户认证，生产需与认证身份绑定）；当前无删除/编辑单条记忆的 API，EMBEDDING 维度需与已有集合一致。
-- 真实 LLM/MCP/embedding 的语义质量不在离线自动评估范围内；已用真实高德 Key 完成四工具调用，并以真实 LLM + Live 数据 + 真实高德 MCP + 本地 BGE embedding + 真实 Milvus 做过端到端验收（记录见 `docs/PROGRESS.md` M11）。
+| 文档 | 内容 |
+| --- | --- |
+| [架构设计](docs/ARCHITECTURE.md) | 分层设计、工作流、状态与组件边界 |
+| [环境与运行](docs/SETUP.md) | CLI、API、UI 与 Docker 配置 |
+| [API 文档](docs/API.md) | 接口定义与错误格式 |
+| [Agent Harness](docs/HARNESS.md) | 工具执行治理、上下文与预算管理 |
+| [可靠性与 HITL](docs/RELIABILITY.md) | Checkpoint、interrupt/resume、确认与恢复 |
+| [MCP 集成](docs/MCP.md) | 高德 MCP Server 与工具接入 |
+| [长期记忆](docs/MEMORY.md) | Embedding、Milvus Schema、召回与写入 |
+| [真实数据模式](docs/LIVE.md) | 数据来源、缓存与限制 |
+| [演示指南](docs/DEMO.md) | 项目演示步骤 |
+| [评估说明](docs/EVALUATION.md) | 数据集、指标与结果解释 |
+| [开发进度](docs/PROGRESS.md) | 里程碑与验证记录 |
+
+---
 
 ## License
 
